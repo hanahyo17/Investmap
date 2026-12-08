@@ -875,11 +875,22 @@ function renderTbl(){
 
 function cadLayers(){return S.layers.filter(l=>l.kind==='poly'&&l.attrs&&l.fields.length)}
 function normJibun(v){const m=String(v==null?'':v).replace(/\s+/g,'').match(/(산)?(\d+)(?:-(\d+))?/);if(!m)return '';return (m[1]||'')+(+m[2])+(m[3]&&+m[3]?'-'+(+m[3]):'')}
-function lastDong(v){const m=String(v==null?'':v).match(/[가-힣0-9]+(?:동|리|가)(?![가-힣])/g);return m?m[m.length-1]:''}
+function dongNorm(t){return String(t).replace(/\s/g,'').replace(/^[가-힣]{2,}구(?=[가-힣]{2,})/,'').replace(/\d+(?=(?:동|리|가)$)/,'')}
+function lastDong(v){const m=String(v==null?'':v).match(/[가-힣0-9]+(?:동|리|가)(?![가-힣])/g);return m?dongNorm(m[m.length-1]):''}
+function cleanAddr(addr){return String(addr||'').split(/[,，]/)[0].replace(/\(.*?\)/g,'').replace(/\s*-\s*/g,'-').replace(/번지/g,' ').trim()}
+const DONG_OK=/^[가-힣]{2,}(?:동|리|가)$/;
 function excelKey(addr){
-  const t=String(addr||'').split(/[,，]/)[0].replace(/\(.*?\)/g,'').replace(/\s*-\s*/g,'-').replace(/번지/g,' ');
-  const re=/([가-힣0-9]+(?:동|리|가))\s+(산?\s*\d+(?:-\d+)?)(?!\d)/g;let m,last=null;while((m=re.exec(t)))last=m;
-  return last?[last[1],normJibun(last[2])]:null}
+  const t=cleanAddr(addr);let m;
+  const re=/([가-힣]+(?:\s?\d+)?(?:동|리|가))\s*(산?\s*\d+(?:-\d+)?)(?!\d)/g;
+  while((m=re.exec(t))){const d=dongNorm(m[1]);if(DONG_OK.test(d))return [d,normJibun(m[2])]}
+  const re2=/([가-힣]+(?:\s?\d+)?(?:동|리|가))(?![가-힣])/g;let d2='';
+  while((m=re2.exec(t))){const d=dongNorm(m[1]);if(DONG_OK.test(d)){d2=d;break}}
+  const j=t.match(/(산?\d+(?:-\d+)?)$/);
+  return d2&&j?[d2,normJibun(j[1])]:null}
+function excelWhy(addr){
+  const t=cleanAddr(addr);if(!/[가-힣]+(?:\s?\d+)?(?:동|리|가)(?![가-힣])/.test(t)||!/[가-힣]{2,}(?:\s?\d+)?(?:동|리|가)(?![가-힣])/.test(t))return '주소에 동·리 이름이 없음 (도로명주소이거나 동 표기가 없음)';
+  if(!/\d/.test(t))return '주소에 지번 숫자가 없음';
+  return '동 이름과 지번을 구분하지 못함 (주소 형식 확인)'}
 function runCad(I){
   const PL=cadLayers();let L=PL.find(l=>l.id===I.cl);if(!L){L=PL[0];I.cl=L?L.id:null;I.cj=I.cd=undefined}
   if(!L){I.geo=new Array(I.rows.length).fill(null);I.geoN=0;I.cadAmb=0;I.why=I.rows.map(()=>'지적도 레이어가 없음');return}
@@ -891,12 +902,14 @@ function runCad(I){
   const idx=new Map();
   for(let i=0;i<L.nF;i++){if(!L.alive[i])continue;const row=L.attrs[i];if(!row)continue;const jb=normJibun(row[I.cj]);if(!jb)continue;
     const key=(I.cd>=0?lastDong(row[I.cd]):'')+'|'+jb;const a=idx.get(key);if(a)a.push(i);else idx.set(key,[i])}
-  const ai=I.headers.indexOf(I.addrF);I.geo=new Array(I.rows.length).fill(null);I.geoN=0;I.cadAmb=0;I.why=new Array(I.rows.length).fill('');const dongs=new Set();if(I.cd>=0)for(const key of idx.keys())dongs.add(key.split('|')[0]);
+  const ai=I.headers.indexOf(I.addrF);I.geo=new Array(I.rows.length).fill(null);I.geoN=0;I.cadAmb=0;I.why=new Array(I.rows.length).fill('');const dongs=new Set(),bons=new Set();for(const key of idx.keys()){const q=key.split('|');dongs.add(q[0]);bons.add(q[0]+'|'+q[1].replace(/-.*/,''))}
   const byJibun=new Map();if(I.cd<0){}
-  I.rows.forEach((r,ri)=>{const k=ai>=0?excelKey(r[ai]):null;if(!k){I.why[ri]=ai>=0&&r[ai]?'주소에서 동+지번을 읽지 못함 (도로명주소이거나 지번 형식이 다름)':'주소가 비어 있음';return}
+  I.rows.forEach((r,ri)=>{const k=ai>=0?excelKey(r[ai]):null;if(!k){I.why[ri]=ai>=0&&r[ai]?excelWhy(r[ai]):'주소가 비어 있음';return}
     let list=idx.get((I.cd>=0?k[0]:'')+'|'+k[1]);
     if(I.cd<0&&list&&list.length>1){I.cadAmb++;I.why[ri]='같은 지번이 여러 동에 있어 특정할 수 없음 (동 이름 필드를 선택하세요)';return}
-    if(!list){I.why[ri]=(I.cd>=0&&!dongs.has(k[0]))?`지적도에 '${k[0]}'이(가) 없음 (동 이름이 다르거나 지적도 범위 밖)`:`'${k[0]} ${k[1]}' 지번이 지적도에 없음 (지번 표기·분할·합병 확인)`;return}
+    if(!list){I.why[ri]=(I.cd>=0&&!dongs.has(k[0]))?`지적도 레이어에 '${k[0]}' 필지가 하나도 없음 (레이어가 그 지역을 포함하는지, 동 이름 필드가 맞는지 확인)`
+      :bons.has((I.cd>=0?k[0]:'')+'|'+k[1].replace(/-.*/,''))?`'${k[0]} ${k[1]}' 지번은 없고 같은 본번의 다른 부번만 있음 (분할·합병 가능성)`
+      :`'${k[0]} ${k[1]}' 지번이 지적도에 없음 (지적도 기준일이 다르거나 신규·폐지 지번)`;return}
     const p=labelPos(L,list[0]);I.geo[ri]=[p[0]*360-180,Math.atan(Math.sinh(Math.PI*(1-2*p[1])))*180/Math.PI];I.geoN++})}
 function failBox(I){
   if(!I.skipped||(I.mode==='addr'&&!I.geo))return '';
