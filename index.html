@@ -810,6 +810,7 @@ function openImport(){
   <button class="btn sm" style="margin-top:8px" data-act="xlsTpl">엑셀용 양식(CSV) 받기</button>
   <button class="btn sm" style="margin-top:8px" data-act="openKey">지적도 인증키 설정</button>
   <div id="impBody"></div>
+  <div id="impMerge" style="margin-top:10px"></div>
   <div class="row"><button class="btn" data-act="close">닫기</button><button class="btn ok" id="impGo" data-act="impGo" disabled>불러오기</button></div></div>`)}
 async function onShpPicked(files){
   const body=$('#impBody');if(!body)return;body.innerHTML='<p class="muted">읽는 중…</p>';
@@ -844,17 +845,51 @@ function renderImp(){
   ${f0?`<p class="mono muted" style="font-size:12px">첫 점 → 위도 ${f0.lat.toFixed(6)}, 경도 ${f0.lng.toFixed(6)}</p>`:''}
   ${outside?'<p class="err">변환한 위치가 한국 범위를 벗어났습니다. 좌표계를 다시 확인하세요.</p>':''}
   <div class="pv-wrap"><table class="pv"><tr><th>번호</th><th>장소명</th><th>주소</th></tr>${sample.map(f=>`<tr><td>${f.i+1}</td><td>${esc(f.name)}</td><td>${esc(f.addr)}</td></tr>`).join('')}</table></div>`;
-  const go=$('#impGo');go.disabled=!keep;go.textContent='불러오기';I.confirmWipe=false;
+  const go=$('#impGo');go.disabled=!keep;go.textContent='불러오기';I.confirmWipe=false;updMerge(I,feats);
   $('#impCrs').onchange=e=>{I.epsg=+e.target.value;renderImp()};
   $('#impName').onchange=e=>{I.nameF=e.target.value;renderImp()};
   $('#impAddr').onchange=e=>{I.addrF=e.target.value;renderImp()};
   $('#impEnc').onchange=e=>{I.enc=e.target.value;reparse();renderImp()}}
+
+/* ===== 다시 불러오기: 기존 점은 그대로 두고 새 점만 추가 (중복 제외) ===== */
+const featKey=f=>{const n=v=>String(v==null?'':v).replace(/\s+/g,'').toLowerCase();
+  return n(f.addr)?n(f.name)+'|'+n(f.addr):n(f.name)+'|'+f.lat.toFixed(5)+','+f.lng.toFixed(5)};
+function splitNew(feats){
+  const L=S.layer,cnt=new Map();
+  L.features.forEach(f=>{const k=featKey(f);cnt.set(k,(cnt.get(k)||0)+1)});
+  const add=[];let dup=0;
+  for(const f of feats){const k=featKey(f),c=cnt.get(k)||0;if(c>0){cnt.set(k,c-1);dup++}else add.push(f)}
+  return {add,dup}}
+const hasExisting=()=>!!(S.layer&&!S.layer.sample&&S.layer.features&&S.layer.features.length);
+function updMerge(I,feats){
+  const box=$('#impMerge'),go=$('#impGo');if(!box||!go)return;
+  if(!hasExisting()){box.innerHTML='';I.merge=false;return}
+  if(I.merge==null)I.merge=true;
+  const r=splitNew(feats),n=S.layer.features.length;
+  box.innerHTML=`<div class="field"><label>이미 불러온 조사점이 ${n.toLocaleString()}곳 있습니다</label>
+    <div class="seg"><button data-act="impMerge" data-m="add" aria-pressed="${I.merge}">기존 유지 + 새 점만 추가</button><button data-act="impMerge" data-m="replace" aria-pressed="${!I.merge}">전체 교체</button></div></div>
+    ${I.merge?`<p class="${r.add.length?'ok-t':'warn'}" style="font-size:13px">새로 추가 ${r.add.length.toLocaleString()}곳 · 중복이라 제외 ${r.dup.toLocaleString()}곳 (장소명+주소가 같으면 중복). 기존 점의 사진·메모·그림은 그대로 유지됩니다.</p>`
+      :'<p class="warn" style="font-size:13px">전체 교체를 누르면 기존 점과 사진·메모·그림이 모두 지워집니다.</p>'}`;
+  if(I.merge){go.textContent=r.add.length?`새 점 ${r.add.length.toLocaleString()}곳 추가하기`:'추가할 새 점이 없습니다';go.disabled=!r.add.length}
+  else go.textContent='전체 교체하여 불러오기'}
+async function doMerge(I,feats){
+  const L=S.layer,r=splitNew(feats);if(!r.add.length){toast('추가할 새 점이 없습니다 (모두 중복)');return}
+  const base=L.features.length,ep=L.epsg||5186,ne=impEpsg(I);
+  r.add.forEach((f,k)=>{f.i=base+k;
+    if(ne!==ep){try{const q=ep===4326?[f.lng,f.lat]:tmForward(f.lng,f.lat,CRS[ep]);f.x=q[0];f.y=q[1]}catch(e){}}});
+  L.features=L.features.concat(prep({features:r.add}).features);
+  L.fields=[...new Set([...(L.fields||[]),...((I.dbf&&I.dbf.fields)||[])])];L.loadedAt=Date.now();
+  const pm=curMeta();pm.count=L.features.length;pm.updated=Date.now();
+  await persist(async()=>{await idb.put('kv',L,'layer:'+S.cur);await idb.put('proj',pm)});
+  closeModal();refreshAll();setTab('map');
+  toast(`새 점 ${r.add.length.toLocaleString()}곳을 추가했습니다 (중복 ${r.dup.toLocaleString()}곳 제외, 전체 ${L.features.length.toLocaleString()}곳)`,5000)}
 async function wipeAll(){
   S.media.forEach(arr=>arr.forEach(m=>{const u=S.urls.get(m.id);if(u)URL.revokeObjectURL(u)}));
   S.urls.clear();S.media.clear();S.recs.clear();S.sel=null;$('#sheet').hidden=true;
   const pj=S.cur;await persist(async()=>{await idb.delBy('rec2','proj',pj);await idb.delBy('media','proj',pj)});touchProj()}
 async function impGo(btn){
   const I=IMP;if(!I)return;const feats=buildFeatures(I);if(!feats.length){toast('불러올 점이 없습니다');return}
+  if(hasExisting()&&I.merge!==false){await doMerge(I,feats);return}
   const anyData=S.recs.size>0||S.media.size>0;
   if(anyData&&!(S.layer&&S.layer.sample)&&!I.confirmWipe){I.confirmWipe=true;btn.textContent='기존 기록을 지우고 불러오기 (한 번 더)';return}
   await wipeAll();
@@ -975,7 +1010,7 @@ function renderTbl(){
   ${I.mode==='addr'&&I.geo&&I.skipped?`<p class="warn">못 찾은 주소 ${I.skipped.toLocaleString()}곳은 제외됩니다: ${esc(I.failed.slice(0,8).join(', '))}${I.skipped>8?' …':''}</p>`:''}
   ${failBox(I)}
   <div class="pv-wrap"><table class="pv"><tr><th>번호</th><th>장소명</th><th>주소</th></tr>${feats.slice(0,3).map(f=>`<tr><td>${f.i+1}</td><td>${esc(f.name)}</td><td>${esc(f.addr)}</td></tr>`).join('')}</table></div>`;
-  const go=$('#impGo');go.disabled=!feats.length;go.textContent='불러오기';I.confirmWipe=false;
+  const go=$('#impGo');go.disabled=!feats.length;go.textContent='불러오기';I.confirmWipe=false;updMerge(I,feats);
   const bind=(id,k)=>{const e=$('#'+id);if(e)e.onchange=ev=>{I[k]=ev.target.value;if(k==='epsg')I.epsg=+ev.target.value;if(k==='addrF'){I.geo=null}renderTbl()}};
   const cl=(id,fn)=>{const e=$('#'+id);if(e)e.onchange=ev=>{fn(ev.target.value);I.geo=null;I.cadKey='';renderTbl()}};
   cl('cdLay',v=>{I.cl=v;I.cj=I.cd=undefined});cl('cdJi',v=>I.cj=+v);cl('cdDo',v=>I.cd=+v);
@@ -1534,6 +1569,7 @@ document.addEventListener('click',async e=>{
     case 'tblFail':tblFail();break;
     case 'tblTest':vwTest();break;
     case 'tblGeoStop':if(IMP)IMP.stop=true;break;
+    case 'impMerge':if(IMP){IMP.merge=b.dataset.m==='add';renderImp()}break;
     case 'impGo':impGo(b);break;
     case 'openExport':openExport();break;
     case 'expGo':expGo();break;
