@@ -409,12 +409,21 @@ const M={cx:.5,cy:.4,z:5,w:0,h:0,dpr:1,tiles:new Map(),errs:0,oks:0,cOk:0,cErr:0
 const BASES={
   osm:{url:(z,x,y)=>`https://tile.openstreetmap.org/${z}/${x}/${y}.png`,attr:'© OpenStreetMap contributors',max:19},
   sat:{url:(z,x,y)=>`https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`,attr:'Esri, Maxar, Earthstar Geographics',max:18}};
-BASES.cad={max:19,url:(z,x,y)=>{
+/* 브이월드 연속지적도 WMS. 레이어 수와 STYLES 수가 같아야 한다(이전 버전은 레이어 2개에 스타일 4개를 보내 오류가 났음).
+   서버가 받아주는 조합이 환경마다 달라서, 연속으로 실패하면 다음 조합으로 자동 전환한다. */
+const CADV=[
+  {crs:'EPSG:900913',st:'lp_pa_cbnd_bubun_line,lp_pa_cbnd_bonbun_line'},
+  {crs:'EPSG:3857',st:'lp_pa_cbnd_bubun_line,lp_pa_cbnd_bonbun_line'},
+  {crs:'EPSG:3857',st:''}];
+let cadVar=0;
+function cadUrl(z,x,y,v){
+  v=CADV[v==null?cadVar:v];
   const n=Math.pow(2,z),W=40075016.6856,f=i=>(i/n-.5)*W,g=j=>(.5-j/n)*W;
-  return 'https://api.vworld.kr/req/wms?SERVICE=WMS&REQUEST=GetMap&VERSION=1.3.0&LAYERS=lp_pa_cbnd_bonbun,lp_pa_cbnd_bubun'
-   +'&STYLES=lp_pa_cbnd_bonbun,lp_pa_cbnd_bubun,lp_pa_cbnd_bonbun_line,lp_pa_cbnd_bubun_line&CRS=EPSG:3857'
-   +'&BBOX='+[f(x),g(y+1),f(x+1),g(y)].map(v=>v.toFixed(4)).join(',')+'&WIDTH=256&HEIGHT=256&FORMAT=image/png&TRANSPARENT=true'
-   +'&KEY='+encodeURIComponent(S.vkey)+'&DOMAIN='+encodeURIComponent(location.hostname)}};
+  return 'https://api.vworld.kr/req/wms?SERVICE=WMS&REQUEST=GetMap&VERSION=1.3.0&LAYERS=lp_pa_cbnd_bubun,lp_pa_cbnd_bonbun'
+   +'&STYLES='+v.st+'&CRS='+v.crs
+   +'&BBOX='+[f(x),g(y+1),f(x+1),g(y)].map(q=>q.toFixed(4)).join(',')+'&WIDTH=256&HEIGHT=256&FORMAT=image/png&TRANSPARENT=true&BGCOLOR=0xFFFFFF&EXCEPTIONS=text/xml'
+   +'&KEY='+encodeURIComponent(S.vkey)+'&DOMAIN='+encodeURIComponent(location.hostname)}
+BASES.cad={max:19,url:(z,x,y)=>cadUrl(z,x,y)};
 const SC=()=>256*Math.pow(2,M.z);
 const sx=wx=>(wx-M.cx)*SC()+M.w/2, sy=wy=>(wy-M.cy)*SC()+M.h/2;
 function readColors(){M.col={ok:cssv('--ok'),mark:cssv('--mark'),acc:cssv('--accent'),surf:cssv('--surface'),ink:cssv('--ink'),bg:cssv('--canvas'),gps:cssv('--gps'),font:cssv('--font')};requestDraw()}
@@ -428,7 +437,7 @@ function getTile(b,z,x,y){
   t={img:new Image(),ok:false,bad:false};
   const cad=b==='cad';
   t.img.onload=()=>{t.ok=true;if(cad){M.cOk++;$('#cadNote').hidden=true}else{M.oks++;$('#tileNote').hidden=true}requestDraw()};
-  t.img.onerror=()=>{t.bad=true;if(cad){M.cErr++;if(M.cOk===0&&M.cErr>=4)$('#cadNote').hidden=false}else{M.errs++;if(M.oks===0&&M.errs>=4)$('#tileNote').hidden=false}};
+  t.img.onerror=()=>{t.bad=true;if(cad){M.cErr++;if(M.cOk===0&&M.cErr>=4){if(cadVar<CADV.length-1){cadVar++;resetCad();requestDraw()}else $('#cadNote').hidden=false}}else{M.errs++;if(M.oks===0&&M.errs>=4)$('#tileNote').hidden=false}};
   t.img.src=BASES[b].url(z,x,y);
   M.tiles.set(k,t);
   if(M.tiles.size>500){const it=M.tiles.keys();for(let i=0;i<100;i++)M.tiles.delete(it.next().value)}
@@ -957,17 +966,37 @@ function addrVariants(addr){
   let a=String(addr).replace(/\s+/g,' ').trim();
   let n=a.split(/[,，]/)[0].replace(/\(.*?\)/g,'').replace(/\s*-\s*/g,'-').replace(/번지/g,'').replace(/-0$/,'').trim();
   return [...new Set([n,a.replace(/\(.*?\)/g,'').trim(),a])].filter(Boolean)}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+/* 브이월드 호출 속도 제어: 요청 사이 간격을 두고, 실패하면 모든 작업이 함께 점점 길게 쉬었다가 재시도한다 */
+let vwNext=0,vwHold=0;const VW_GAP=170;
+async function vwGate(){
+  for(;;){
+    while(document.hidden&&!(IMP&&IMP.stop))await sleep(500);
+    const now=Date.now(),t=Math.max(vwNext,vwHold);
+    if(now>=t){vwNext=now+VW_GAP;return}
+    await sleep(t-now)}}
+async function vwCall(u){
+  let last;
+  for(let t=0;t<5;t++){
+    await vwGate();
+    try{return await jsonp(u)}
+    catch(e){last=e;if(t<4)vwHold=Date.now()+Math.min(1500*Math.pow(2,t),15000)}}
+  throw last}
+/* 찾은 좌표는 폰에 저장해 두어서, 끊겨도 다시 누르면 이어서 찾는다 */
+let GC=null;
+function gcLoad(){if(GC)return GC;try{GC=JSON.parse(localStorage.getItem('fn_gc')||'{}')}catch(e){GC={}}return GC}
+function gcSave(){try{localStorage.setItem('fn_gc',JSON.stringify(GC))}catch(e){GC={};try{localStorage.removeItem('fn_gc')}catch(_){}}}
 async function geocode1(addr){
   for(const v of addrVariants(addr)){
     const roadFirst=/(로|길)\d*(번길)?\s*\d+(-\d+)?$/.test(v),types=roadFirst?['road','parcel']:['parcel','road'];
     for(const type of types){
       const u='https://api.vworld.kr/req/address?service=address&request=getcoord&version=2.0&crs=epsg:4326&format=json&errorformat=json&refine=true&simple=false'
         +'&type='+type+'&address='+encodeURIComponent(v)+'&key='+encodeURIComponent(S.vkey)+'&domain='+encodeURIComponent(location.hostname);
-      let d;for(let t=0;;t++){try{d=await jsonp(u);break}catch(e){if(t>=2||e.kind==='nocb')throw e;await new Promise(r=>setTimeout(r,400*(t+1)))}}
+      const d=await vwCall(u);
       const r=d&&d.response;
       if(r&&r.status==='OK'&&r.result&&r.result.point){const x=parseFloat(r.result.point.x),y=parseFloat(r.result.point.y);if(isFinite(x)&&isFinite(y))return [x,y]}
       if(r&&r.status==='ERROR'){const m=(r.error&&(r.error.text||r.error.code))||'오류';
-        if(/KEY|키|INCORRECT|인증|DOMAIN|도메인|INVALID|LIMIT|초과/i.test(m))throw Object.assign(new Error('브이월드 오류: '+m),{fatal:true})}}}
+        if(/KEY|키|INCORRECT|인증|DOMAIN|도메인|LIMIT|초과/i.test(m))throw Object.assign(new Error('브이월드 오류: '+m+' (지금까지 찾은 좌표는 저장되어 있어, 다시 누르면 이어서 찾습니다)'),{fatal:true})}}}
   return null}
 async function vwTest(){
   const m=$('#geoMsg');if(!m||!S.vkey)return;m.textContent='브이월드에 연결하는 중…';
@@ -981,17 +1010,44 @@ async function tblGeo(){
   const I=IMP;if(!I||I.kind!=='table'||!S.vkey)return;
   const ai=I.headers.indexOf(I.addrF);if(ai<0){toast('주소 열을 먼저 고르세요');return}
   I.stop=false;I.geo=new Array(I.rows.length).fill(null);I.geoN=0;I.errN=0;I.why=I.rows.map((r,i)=>r[ai]?'':'주소가 비어 있음');
-  const idx=I.rows.map((r,i)=>r[ai]?i:-1).filter(i=>i>=0),total=idx.length;let next=0,done=0,fatal=null,streak=0;
+  const gc=gcLoad(),nk=a=>String(a).replace(/\s+/g,' ').trim();
+  const idx=I.rows.map((r,i)=>r[ai]?i:-1).filter(i=>i>=0),total=idx.length;
+  let done=0,fatal=null,streak=0,resp=0,hit=0,sinceSave=0;
+  const todo=[];
+  for(const i of idx){const c=gc[nk(I.rows[i][ai])];if(c){I.geo[i]=c;I.geoN++;hit++;done++}else todo.push(i)}
   const btn=$('#tblGeo');btn.textContent='중지';btn.dataset.act='tblGeoStop';
-  const upd=()=>{const b=$('#geoBar'),m=$('#geoMsg');if(b)b.style.width=Math.round(100*done/total)+'%';if(m)m.textContent=`찾는 중 ${done.toLocaleString()} / ${total.toLocaleString()} (찾음 ${I.geoN.toLocaleString()})`};
-  const worker=async()=>{while(!I.stop&&!fatal){const k=next++;if(k>=total)return;const i=idx[k];
-    try{const g=await geocode1(I.rows[i][ai]);streak=0;if(g){I.geo[i]=g;I.geoN++}else I.why[i]='V-World에서 주소를 찾지 못함 (지번·도로명 표기 확인)'}
-    catch(e){if(e.fatal)fatal=e;else if(e.kind==='nocb')fatal=new Error('브이월드 응답을 해석하지 못했습니다. 인증키가 맞는지, 키 신청 때 등록한 서비스 URL이 이 앱 주소와 같은지 확인하세요 (연결 테스트 버튼)');else{I.errN++;I.why[i]='통신 오류 (다시 찾기로 재시도)';if(++streak>=8)fatal=new Error('브이월드(api.vworld.kr)에 연결되지 않습니다. 인터넷, 기관 방화벽·망 분리 차단, 브라우저 확장(광고 차단 등)을 확인하세요 (연결 테스트 버튼)')}}
-    done++;if(done%5===0)upd()}};
-  await Promise.all([worker(),worker(),worker()]);
+  let wl=null;try{if(navigator.wakeLock)wl=await navigator.wakeLock.request('screen')}catch(e){}
+  const upd=()=>{const b=$('#geoBar'),m=$('#geoMsg');if(b)b.style.width=Math.round(100*done/total)+'%';
+    if(m)m.textContent=`찾는 중 ${done.toLocaleString()} / ${total.toLocaleString()} (찾음 ${I.geoN.toLocaleString()}${hit?', 저장분 '+hit.toLocaleString():''})`+(vwHold>Date.now()?' · 서버가 바빠 잠시 쉬는 중…':'')+(document.hidden?' · 화면이 꺼지면 멈춥니다':'')};
+  const run=async(list,again)=>{
+    let next=0;
+    const worker=async()=>{while(!I.stop&&!fatal){const k=next++;if(k>=list.length)return;const i=list[k],key=nk(I.rows[i][ai]);
+      if(gc[key]){I.geo[i]=gc[key];I.geoN++;I.why[i]='';if(!again)done++;continue}
+      try{
+        const g=await geocode1(I.rows[i][ai]);streak=0;resp++;I.why[i]='';
+        if(g){I.geo[i]=g;I.geoN++;gc[key]=g;if(++sinceSave>=25){sinceSave=0;gcSave()}}
+        else I.why[i]='V-World에서 주소를 찾지 못함 (지번·도로명 표기 확인)'}
+      catch(e){
+        if(e.fatal)fatal=e;
+        else if(e.kind==='nocb'&&!resp)fatal=new Error('브이월드 응답을 해석하지 못했습니다. 인증키가 맞는지, 키 신청 때 등록한 서비스 URL이 이 앱 주소와 같은지 확인하세요 (연결 테스트 버튼)');
+        else{I.why[i]='통신 오류 (자동 재시도 후에도 실패, 다시 찾기로 재시도)';
+          if(++streak>=12)fatal=new Error('브이월드(api.vworld.kr) 응답이 계속 없습니다. 인터넷·방화벽·광고 차단 확장을 확인하세요. 찾은 좌표는 저장되어 있어 다시 누르면 이어서 찾습니다')}}
+      if(!again)done++;if(done%5===0||again)upd()}};
+    await Promise.all([worker(),worker()])};
+  upd();
+  try{
+    await run(todo,false);
+    /* 통신 오류로 빠진 것만 잠시 쉬었다가 한 번 더 */
+    const errs=todo.filter(i=>(I.why[i]||'').startsWith('통신 오류'));
+    if(errs.length&&!I.stop&&!fatal&&IMP===I){streak=0;vwHold=Date.now()+6000;
+      const m=$('#geoMsg');if(m)m.textContent=`통신 오류 ${errs.length.toLocaleString()}건을 잠시 쉬었다가 다시 찾습니다…`;
+      await run(errs,true)}
+  }finally{gcSave();if(wl)try{wl.release()}catch(e){}}
   if(IMP!==I)return;
-  if(fatal)toast(fatal.message,6000);else if(I.stop)toast('중지했습니다. 찾은 곳만 불러올 수 있습니다');
+  I.errN=idx.filter(i=>(I.why[i]||'').startsWith('통신 오류')).length;
+  if(fatal)toast(fatal.message,7000);else if(I.stop)toast('중지했습니다. 찾은 곳은 저장되어 있어 다시 누르면 이어서 찾습니다',5000);
   else if(I.errN&&I.errN>=total)toast('브이월드(api.vworld.kr)에 연결되지 않습니다. 인터넷, 기관 방화벽·망 분리 차단, 광고 차단 확장을 확인하세요 (연결 테스트 버튼)',6000);
+  else if(I.errN)toast(`통신 오류 ${I.errN.toLocaleString()}건이 남았습니다. 찾기를 다시 누르면 그 건만 다시 찾습니다`,6000);
   else if(!I.geoN)toast('찾은 주소가 없습니다. 인증키·인터넷 연결·주소 열을 확인하세요',5000);
   renderTbl()}
 function xlsTemplate(){
@@ -1220,14 +1276,33 @@ document.addEventListener('change',e=>{
   if(t.dataset&&t.dataset.laycol){const L=S.layers.find(l=>l.id===t.dataset.laycol);if(L){L.color=t.value;persist(()=>idb.put('layers',L));requestDraw()}}});
 
 /* ================= 연속지적도 (브이월드 WMS) ================= */
-function resetCad(){[...M.tiles.keys()].forEach(k=>{if(k.startsWith('cad/'))M.tiles.delete(k)});M.cOk=0;M.cErr=0;$('#cadNote').hidden=true}
+function resetCad(full){if(full)cadVar=0;[...M.tiles.keys()].forEach(k=>{if(k.startsWith('cad/'))M.tiles.delete(k)});M.cOk=0;M.cErr=0;$('#cadNote').hidden=true}
 function syncCad(){$('#btnCad').setAttribute('aria-pressed',String(!!(S.cad&&S.vkey)));if(!S.cad)$('#cadNote').hidden=true;requestDraw()}
+
+async function cadTest(){
+  const m=$('#cadMsg');if(!m||!S.vkey)return;m.textContent='지적도 서버에 연결하는 중…';
+  const z=17,n=1<<z,lx=(126.9779+180)/360,sn=Math.sin(37.5663*Math.PI/180),ly=.5-Math.log((1+sn)/(1-sn))/(4*Math.PI);
+  const tx=Math.floor(lx*n),ty=Math.floor(ly*n),out=[];
+  const okMsg=v=>{cadVar=v;resetCad();requestDraw();m.textContent='연결 성공: 지적도를 불러올 수 있습니다 (방식 '+(v+1)+'). 지도를 확대해서 확인하세요.'};
+  for(let v=0;v<CADV.length;v++){
+    const u=cadUrl(z,tx,ty,v);let r='';
+    try{const res=await fetch(u,{cache:'no-store'});const ct=res.headers.get('content-type')||'';
+      if(/image/i.test(ct)){okMsg(v);return}
+      r=(await res.text()).replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim().slice(0,160)}
+    catch(e){
+      r=await new Promise(ok=>{const im=new Image();const t=setTimeout(()=>ok('timeout'),8000);im.onload=()=>{clearTimeout(t);ok('IMG')};im.onerror=()=>{clearTimeout(t);ok('ERR')};im.src=u});
+      if(r==='IMG'){okMsg(v);return}
+      r=r==='timeout'?'응답 시간 초과':'오류 응답 또는 차단'}
+    out.push('방식 '+(v+1)+': '+r)}
+  m.textContent='실패 → '+out.join(' / ')+' · 점검: ① 키 발급 시 서비스 URL에 '+location.origin+' 등록 ② 키 신청 항목에 WMS/WFS 지도 API 포함 ③ 키 승인 상태·만료일 ④ 방화벽·광고 차단 확장'}
 function openKey(){
   openModal(`<div class="dlg"><h2>지적도 인증키</h2>
   <p class="muted">브이월드(vworld.kr)에서 발급받은 인증키를 붙여 넣으세요. 키는 이 폰의 브라우저에만 저장됩니다.</p>
   <div class="field"><label for="keyIn">인증키</label><input id="keyIn" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(S.vkey)}" placeholder="XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX"></div>
   <p class="muted" style="font-size:12.5px">키를 신청할 때 등록한 서비스 URL이 이 앱의 주소와 맞아야 합니다. 이 앱의 주소: <b class="mono">${esc(location.origin)}</b></p>
   <div class="row"><button class="btn" data-act="close">닫기</button><button class="btn ok" data-act="keySave">저장하고 켜기</button></div>
+  <p class="muted" id="cadMsg" style="font-size:12.5px"></p>
+  ${S.vkey?'<div class="row"><button class="btn" data-act="cadTest">지적도 연결 테스트</button></div>':''}
   ${S.vkey?'<div class="row"><button class="btn danger" data-act="keyClear">키 삭제</button></div>':''}</div>`)}
 
 /* ================= 업무 (여러 조사 업무 관리) ================= */
@@ -1329,8 +1404,9 @@ document.addEventListener('click',async e=>{
     case 'cad':if(!S.vkey){openKey();break}S.cad=!S.cad;syncCad();toast(S.cad?'지적도를 켰습니다. 지도를 확대하면 필지 경계가 보입니다':'지적도를 껐습니다');break;
     case 'openKey':openKey();break;
     case 'keySave':{const v=($('#keyIn').value||'').trim();if(!v){toast('인증키를 입력하세요');break}
-      S.vkey=v;S.cad=true;resetCad();try{localStorage.setItem('fn_vkey',v)}catch(err){}closeModal();syncCad();toast('지적도를 켰습니다. 지도를 확대하면 필지 경계가 보입니다');break}
-    case 'keyClear':S.vkey='';S.cad=false;resetCad();try{localStorage.removeItem('fn_vkey')}catch(err){}closeModal();syncCad();toast('인증키를 삭제했습니다');break;
+      S.vkey=v;S.cad=true;resetCad(true);try{localStorage.setItem('fn_vkey',v)}catch(err){}closeModal();syncCad();toast('지적도를 켰습니다. 지도를 확대하면 필지 경계가 보입니다');break}
+    case 'cadTest':cadTest();break;
+    case 'keyClear':S.vkey='';S.cad=false;resetCad(true);try{localStorage.removeItem('fn_vkey')}catch(err){}closeModal();syncCad();toast('인증키를 삭제했습니다');break;
     case 'basemap':S.base=S.base==='osm'?'sat':'osm';b.textContent=S.base==='osm'?'위성':'지도';requestDraw();break;
     case 'pick':setTab('map');select(+b.dataset.i,true);break;
     case 'deselect':deselect();break;
