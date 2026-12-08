@@ -812,7 +812,7 @@ async function onXlsPicked(file){
     const rows=raw.slice(hi+1).map(r=>H.map((_,k)=>String(r[k]==null?'':r[k]).trim())).filter(r=>r.some(v=>v)).slice(0,20000);
     if(!rows.length)throw new Error('제목 줄 아래에 데이터가 없습니다. 첫 줄은 열 이름(장소명, 주소 …)이어야 합니다');
     const I={kind:'table',g:{name:file.name.replace(/\.[^.]+$/,'')},dbf:{fields:H,rows:[],enc:''},headers:H,rows,epsg:5186,nameF:'',addrF:'',latF:'',lngF:'',xF:'',yF:'',mode:'addr',geo:null,geoN:0};
-    I.nameF=guessField(H,NAME_RE)||H[0];I.addrF=guessField(H,ADDR_RE);
+    I.nameF=guessField(H,NAME_RE)||H.find(h=>/명$/.test(h)&&!/시도|시군구|기관|도로명|지번/.test(h))||H[0];I.addrF=guessField(H,ADDR_RE);
     I.latF=guessField(H,LAT_RE);I.lngF=guessField(H,LNG_RE);I.xF=guessField(H,X_RE);I.yF=guessField(H,Y_RE);
     if(I.latF&&I.lngF)I.mode='ll';else if(I.xF&&I.yF){I.mode='xy';const v=parseNum(rows[0][H.indexOf(I.xF)]);if(v>100&&v<200)I.mode='ll',I.latF=I.yF,I.lngF=I.xF}else I.mode='addr';
     IMP=I;renderTbl()
@@ -833,20 +833,30 @@ function buildTable(I){
   return out}
 function renderTbl(){
   const I=IMP,body=$('#impBody');if(!I||I.kind!=='table'||!body)return;
+  if(I.mode==='cad')runCad(I);
   const H=I.headers,feats=buildTable(I),f0=feats[0];
   const opt=(sel,blank)=>(blank?'<option value="">(없음)</option>':'')+H.map(v=>`<option value="${esc(v)}" ${v===sel?'selected':''}>${esc(v)}</option>`).join('');
   const sel=(id,label,v,blank)=>`<div class="field"><label for="${id}">${label}</label><select id="${id}">${opt(v,blank)}</select></div>`;
   const outside=f0&&!(f0.lat>32.5&&f0.lat<39.5&&f0.lng>123.5&&f0.lng<132.5);
-  const seg=['ll|위도·경도 열','xy|X·Y 좌표 열','addr|주소로 찾기'].map(t=>{const [m,l]=t.split('|');return `<button data-act="tblMode" data-m="${m}" aria-pressed="${I.mode===m}">${l}</button>`}).join('');
+  const seg=['ll|위도·경도 열','xy|X·Y 열','addr|V-World 주소','cad|지적도 매칭'].map(t=>{const [m,l]=t.split('|');return `<button data-act="tblMode" data-m="${m}" aria-pressed="${I.mode===m}">${l}</button>`}).join('');
   let loc='';
   if(I.mode==='ll')loc=sel('tbLat','위도 열',I.latF,true)+sel('tbLng','경도 열',I.lngF,true);
   else if(I.mode==='xy')loc=sel('tbX','X(동서) 열',I.xF,true)+sel('tbY','Y(남북) 열',I.yF,true)+`<div class="field"><label for="impCrs">좌표계</label><select id="impCrs">${[5186,5185,5187,5188,5179,4326].map(k=>`<option value="${k}" ${k===I.epsg?'selected':''}>${CRS[k].label}</option>`).join('')}</select></div>`;
+  else if(I.mode==='cad'){
+    const PL=cadLayers(),L=PL.find(l=>l.id===I.cl),fo=(k,sel,blank)=>(blank?`<option value="-1" ${sel<0?'selected':''}>(없음 · 지번만으로 찾기)</option>`:'')+L.fields.map((f,i)=>`<option value="${i}" ${i===sel?'selected':''}>${esc(f)}</option>`).join('');
+    loc=!PL.length?'<p class="warn">지번이 들어 있는 연속지적도 shp를 먼저 "레이어"에 추가한 뒤 다시 오세요. 업로드한 shp의 필지 중심 위치를 사용합니다. 인터넷과 인증키가 필요 없습니다.</p>'
+    :`<p class="muted" style="font-size:12.5px">주소 열의 "동 + 지번"을 레이어의 필지와 맞춰 필지 중심 위치를 씁니다. 인터넷과 인증키가 필요 없습니다.</p>
+    <div class="field"><label for="cdLay">지적도 레이어</label><select id="cdLay">${PL.map(l=>`<option value="${l.id}" ${l.id===I.cl?'selected':''}>${esc(l.name)}</option>`).join('')}</select></div>
+    <div class="field"><label for="cdJi">레이어의 지번 필드</label><select id="cdJi">${fo(0,I.cj,false)}</select></div>
+    <div class="field"><label for="cdDo">레이어의 동(법정동) 이름 필드</label><select id="cdDo">${fo(0,I.cd,true)}</select></div>
+    <p class="${I.geoN?'ok-t':'warn'}">${I.geoN.toLocaleString()}곳 찾음 / 못 찾음 ${(I.rows.length-I.geoN).toLocaleString()}곳${I.cadAmb?` (지번이 겹쳐 제외 ${I.cadAmb.toLocaleString()}곳)`:''}</p>
+    ${I.cd<0?'<p class="warn">동 이름 필드가 없으면 같은 지번이 여러 동에 있을 때 제외됩니다. 동 이름이 든 필드를 고르세요.</p>':''}`}
   else{
     const n=I.rows.filter(r=>r[H.indexOf(I.addrF)]).length;
-    loc=`<p class="muted" style="font-size:12.5px">주소 열의 주소를 브이월드 주소검색으로 좌표로 바꿉니다. 인터넷 연결과 브이월드 인증키가 필요하고, 한 번 찾으면 폰에 저장되어 이후에는 인터넷이 없어도 됩니다. 도로명주소를 먼저, 안 되면 지번주소로 찾습니다.</p>
+    loc=`<p class="muted" style="font-size:12.5px">표에 위도·경도 열이 이미 있으면 "위도·경도 열"을 쓰는 것이 훨씬 빠르고 정확합니다. 주소 열의 주소를 브이월드 주소검색으로 좌표로 바꿉니다. 인터넷 연결과 브이월드 인증키가 필요하고, 한 번 찾으면 폰에 저장되어 이후에는 인터넷이 없어도 됩니다. 도로명주소를 먼저, 안 되면 지번주소로 찾습니다.</p>
     ${S.vkey?'':'<p class="warn">인증키가 아직 없습니다. 아래 "지적도 인증키 설정"에서 먼저 넣어 주세요.</p>'}
     <div class="geoBar"><i id="geoBar" style="width:${I.geo?Math.round(100*I.geoN/Math.max(1,n)):0}%"></i></div>
-    <p class="muted" id="geoMsg" style="min-height:20px">${I.geo?`${feats.length.toLocaleString()}곳 찾음 / 못 찾음 ${I.skipped.toLocaleString()}곳`:`주소 ${n.toLocaleString()}건`}</p>
+    <p class="muted" id="geoMsg" style="min-height:20px">${I.geo?`${feats.length.toLocaleString()}곳 찾음 / 못 찾음 ${I.skipped.toLocaleString()}곳${I.errN?` (통신 오류 ${I.errN.toLocaleString()}곳 포함 — 다시 찾기로 재시도)`:''}`:`주소 ${n.toLocaleString()}건`}</p>
     <button class="btn pri" id="tblGeo" data-act="tblGeo" style="width:100%" ${S.vkey&&n?'':'disabled'}>${I.geo?'다시 찾기':'주소로 위치 찾기 시작'}</button>`}
   body.innerHTML=`<p class="ok-t">${esc(I.g.name)} · ${I.rows.length.toLocaleString()}행 · 열 ${H.length}개</p>
   <div class="field"><label>위치는 어떻게 정할까요</label><div class="seg">${seg}</div></div>
@@ -858,36 +868,71 @@ function renderTbl(){
   <div class="pv-wrap"><table class="pv"><tr><th>번호</th><th>장소명</th><th>주소</th></tr>${feats.slice(0,3).map(f=>`<tr><td>${f.i+1}</td><td>${esc(f.name)}</td><td>${esc(f.addr)}</td></tr>`).join('')}</table></div>`;
   const go=$('#impGo');go.disabled=!feats.length;go.textContent='불러오기';I.confirmWipe=false;
   const bind=(id,k)=>{const e=$('#'+id);if(e)e.onchange=ev=>{I[k]=ev.target.value;if(k==='epsg')I.epsg=+ev.target.value;if(k==='addrF'){I.geo=null}renderTbl()}};
+  const cl=(id,fn)=>{const e=$('#'+id);if(e)e.onchange=ev=>{fn(ev.target.value);I.geo=null;I.cadKey='';renderTbl()}};
+  cl('cdLay',v=>{I.cl=v;I.cj=I.cd=undefined});cl('cdJi',v=>I.cj=+v);cl('cdDo',v=>I.cd=+v);
   bind('tbName','nameF');bind('tbAddr','addrF');bind('tbLat','latF');bind('tbLng','lngF');bind('tbX','xF');bind('tbY','yF');bind('impCrs','epsg')}
+
+function cadLayers(){return S.layers.filter(l=>l.kind==='poly'&&l.attrs&&l.fields.length)}
+function normJibun(v){const m=String(v==null?'':v).replace(/\s+/g,'').match(/(산)?(\d+)(?:-(\d+))?/);if(!m)return '';return (m[1]||'')+(+m[2])+(m[3]&&+m[3]?'-'+(+m[3]):'')}
+function lastDong(v){const m=String(v==null?'':v).match(/[가-힣0-9]+(?:동|리|가)(?![가-힣])/g);return m?m[m.length-1]:''}
+function excelKey(addr){
+  const t=String(addr||'').split(/[,，]/)[0].replace(/\(.*?\)/g,'').replace(/\s*-\s*/g,'-').replace(/번지/g,' ');
+  const re=/([가-힣0-9]+(?:동|리|가))\s+(산?\s*\d+(?:-\d+)?)(?!\d)/g;let m,last=null;while((m=re.exec(t)))last=m;
+  return last?[last[1],normJibun(last[2])]:null}
+function runCad(I){
+  const PL=cadLayers();let L=PL.find(l=>l.id===I.cl);if(!L){L=PL[0];I.cl=L?L.id:null;I.cj=I.cd=undefined}
+  if(!L){I.geo=new Array(I.rows.length).fill(null);I.geoN=0;I.cadAmb=0;return}
+  if(I.cj==null){I.cj=Math.max(0,guessLabel(L.fields,true));}
+  if(I.cd==null){let k=L.fields.findIndex((f,i)=>i!==I.cj&&/법정동|읍면동|^emd|동명|addr|주소|^a2$/i.test(f));
+    if(k<0){const n=Math.min(L.nF,300);let best=-1,bc=0;L.fields.forEach((f,i)=>{if(i===I.cj)return;let c=0;for(let r=0;r<n;r++){const row=L.attrs[r];if(row&&lastDong(row[i]))c++}if(c>bc&&c>n*.5){bc=c;best=i}});k=best}
+    I.cd=k}
+  const ck=[L.id,I.cj,I.cd,I.addrF,I.rows.length].join('|');if(I.cadKey===ck&&I.geo)return;I.cadKey=ck;
+  const idx=new Map();
+  for(let i=0;i<L.nF;i++){if(!L.alive[i])continue;const row=L.attrs[i];if(!row)continue;const jb=normJibun(row[I.cj]);if(!jb)continue;
+    const key=(I.cd>=0?lastDong(row[I.cd]):'')+'|'+jb;const a=idx.get(key);if(a)a.push(i);else idx.set(key,[i])}
+  const ai=I.headers.indexOf(I.addrF);I.geo=new Array(I.rows.length).fill(null);I.geoN=0;I.cadAmb=0;
+  const byJibun=new Map();if(I.cd<0){}
+  I.rows.forEach((r,ri)=>{const k=ai>=0?excelKey(r[ai]):null;if(!k)return;
+    let list=idx.get((I.cd>=0?k[0]:'')+'|'+k[1]);
+    if(I.cd<0&&list&&list.length>1){I.cadAmb++;return}
+    if(!list)return;
+    const p=labelPos(L,list[0]);I.geo[ri]=[p[0]*360-180,Math.atan(Math.sinh(Math.PI*(1-2*p[1])))*180/Math.PI];I.geoN++})}
 function jsonp(url,tmo=12000){return new Promise((res,rej)=>{
   const cb='vw'+Math.random().toString(36).slice(2),sc=document.createElement('script');
   const t=setTimeout(()=>{cl();rej(new Error('시간 초과'))},tmo);
   function cl(){clearTimeout(t);delete window[cb];sc.remove()}
   window[cb]=d=>{cl();res(d)};sc.onerror=()=>{cl();rej(new Error('네트워크 오류'))};
   sc.src=url+'&callback='+cb;document.head.appendChild(sc)})}
+function addrVariants(addr){
+  let a=String(addr).replace(/\s+/g,' ').trim();
+  let n=a.split(/[,，]/)[0].replace(/\(.*?\)/g,'').replace(/\s*-\s*/g,'-').replace(/번지/g,'').replace(/-0$/,'').trim();
+  return [...new Set([n,a.replace(/\(.*?\)/g,'').trim(),a])].filter(Boolean)}
 async function geocode1(addr){
-  const vs=[...new Set([addr,addr.replace(/\(.*?\)/g,'').replace(/\s+/g,' ').trim()])].filter(Boolean);
-  for(const a of vs)for(const type of ['road','parcel']){
-    const u='https://api.vworld.kr/req/address?service=address&request=getcoord&version=2.0&crs=epsg:4326&format=json&errorformat=json&refine=true&simple=false'
-      +'&type='+type+'&address='+encodeURIComponent(a)+'&key='+encodeURIComponent(S.vkey)+'&domain='+encodeURIComponent(location.hostname);
-    const d=await jsonp(u),r=d&&d.response;
-    if(r&&r.status==='OK'&&r.result&&r.result.point){const x=parseFloat(r.result.point.x),y=parseFloat(r.result.point.y);if(isFinite(x)&&isFinite(y))return [x,y]}
-    if(r&&r.status==='ERROR'){const m=(r.error&&(r.error.text||r.error.code))||'오류';if(/KEY|키|INCORRECT|인증|DOMAIN|도메인|INVALID/i.test(m))throw new Error('브이월드 인증 오류: '+m+' (키와 서비스 URL 등록을 확인하세요)')}}
+  for(const v of addrVariants(addr)){
+    const roadFirst=/(로|길)\d*(번길)?\s*\d+(-\d+)?$/.test(v),types=roadFirst?['road','parcel']:['parcel','road'];
+    for(const type of types){
+      const u='https://api.vworld.kr/req/address?service=address&request=getcoord&version=2.0&crs=epsg:4326&format=json&errorformat=json&refine=true&simple=false'
+        +'&type='+type+'&address='+encodeURIComponent(v)+'&key='+encodeURIComponent(S.vkey)+'&domain='+encodeURIComponent(location.hostname);
+      let d;for(let t=0;;t++){try{d=await jsonp(u);break}catch(e){if(t>=2)throw e;await new Promise(r=>setTimeout(r,400*(t+1)))}}
+      const r=d&&d.response;
+      if(r&&r.status==='OK'&&r.result&&r.result.point){const x=parseFloat(r.result.point.x),y=parseFloat(r.result.point.y);if(isFinite(x)&&isFinite(y))return [x,y]}
+      if(r&&r.status==='ERROR'){const m=(r.error&&(r.error.text||r.error.code))||'오류';
+        if(/KEY|키|INCORRECT|인증|DOMAIN|도메인|INVALID|LIMIT|초과/i.test(m))throw Object.assign(new Error('브이월드 오류: '+m),{fatal:true})}}}
   return null}
 async function tblGeo(){
   const I=IMP;if(!I||I.kind!=='table'||!S.vkey)return;
   const ai=I.headers.indexOf(I.addrF);if(ai<0){toast('주소 열을 먼저 고르세요');return}
-  I.stop=false;I.geo=new Array(I.rows.length).fill(null);I.geoN=0;
-  const idx=I.rows.map((r,i)=>r[ai]?i:-1).filter(i=>i>=0),total=idx.length;let next=0,done=0,fatal=null;
+  I.stop=false;I.geo=new Array(I.rows.length).fill(null);I.geoN=0;I.errN=0;
+  const idx=I.rows.map((r,i)=>r[ai]?i:-1).filter(i=>i>=0),total=idx.length;let next=0,done=0,fatal=null,streak=0;
   const btn=$('#tblGeo');btn.textContent='중지';btn.dataset.act='tblGeoStop';
-  const upd=()=>{const b=$('#geoBar'),m=$('#geoMsg');if(b)b.style.width=Math.round(100*done/total)+'%';if(m)m.textContent=`찾는 중 ${done.toLocaleString()} / ${total.toLocaleString()}`};
+  const upd=()=>{const b=$('#geoBar'),m=$('#geoMsg');if(b)b.style.width=Math.round(100*done/total)+'%';if(m)m.textContent=`찾는 중 ${done.toLocaleString()} / ${total.toLocaleString()} (찾음 ${I.geoN.toLocaleString()})`};
   const worker=async()=>{while(!I.stop&&!fatal){const k=next++;if(k>=total)return;const i=idx[k];
-    try{const g=await geocode1(I.rows[i][ai]);if(g){I.geo[i]=g;I.geoN++}}catch(e){if(/인증|네트워크|시간/.test(e.message)){if(/인증/.test(e.message)||++I._neterr>3)fatal=e;I._neterr=(I._neterr||0)+1}}
+    try{const g=await geocode1(I.rows[i][ai]);streak=0;if(g){I.geo[i]=g;I.geoN++}}
+    catch(e){if(e.fatal)fatal=e;else{I.errN++;if(++streak>=8)fatal=new Error('브이월드에 연결되지 않습니다. 인터넷이나 기관 차단(방화벽)을 확인하세요')}}
     done++;if(done%5===0)upd()}};
-  I._neterr=0;
-  await Promise.all([worker(),worker(),worker(),worker()]);
+  await Promise.all([worker(),worker(),worker()]);
   if(IMP!==I)return;
-  if(fatal)toast(fatal.message,5000);else if(I.stop)toast('중지했습니다. 찾은 곳만 불러올 수 있습니다');
+  if(fatal)toast(fatal.message,6000);else if(I.stop)toast('중지했습니다. 찾은 곳만 불러올 수 있습니다');
   else if(!I.geoN)toast('찾은 주소가 없습니다. 인증키·인터넷 연결·주소 열을 확인하세요',5000);
   renderTbl()}
 function xlsTemplate(){
