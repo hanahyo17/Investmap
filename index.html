@@ -433,6 +433,77 @@ function cadLblUrl(z,x,y){
    +'&BBOX='+[f(x),g(y+1),f(x+1),g(y)].map(q=>q.toFixed(4)).join(',')+'&WIDTH=256&HEIGHT=256&FORMAT=image/png&TRANSPARENT=true&BGCOLOR=0xFFFFFF&EXCEPTIONS=text/xml'
    +'&KEY='+encodeURIComponent(S.vkey)+'&DOMAIN='+encodeURIComponent(location.hostname)}
 BASES.cadl={max:19,url:(z,x,y)=>cadLblUrl(z,x,y)};
+/* 지번 글자: 브이월드 연속지적도 데이터(LP_PA_CBND_BUBUN)에서 필지별로 받아 "본번-부번"을 한 필지 위에 한 번에 그린다.
+   PNU(19자리)의 산 구분·본번·부번을 쓰므로 지목 글자 없이 '산12-3', '600', '600-1' 형태로 표시된다. */
+const JBV=[{crs:'EPSG:900913'},{crs:'EPSG:4326'}];
+let jbVar=0;M.jb=new Map();M.jbOk=0;M.jbErr=0;M.jbDead=false;
+const JB_Z=17;
+function jbUrl(tx,ty,tz,page,vi){
+  vi=vi==null?jbVar:vi;const n=Math.pow(2,tz),W=40075016.6856,w0=tx/n,w1=(tx+1)/n,y0=ty/n,y1=(ty+1)/n;let box;
+  if(vi===0)box=[(w0-.5)*W,(.5-y1)*W,(w1-.5)*W,(.5-y0)*W];
+  else{const la=w=>Math.atan(Math.sinh(Math.PI*(1-2*w)))*180/Math.PI;box=[w0*360-180,la(y1),w1*360-180,la(y0)]}
+  return 'https://api.vworld.kr/req/data?service=data&request=GetFeature&data=LP_PA_CBND_BUBUN&format=json&errorformat=json&geometry=true&attribute=true&size=1000'
+   +'&page='+page+'&crs='+JBV[vi].crs+'&geomFilter='+encodeURIComponent('BOX('+box.map(v=>v.toFixed(vi===0?2:7)).join(',')+')')
+   +'&key='+encodeURIComponent(S.vkey)+'&domain='+encodeURIComponent(location.hostname)}
+function jbToWorld(x,y,vi){
+  if(vi===0){const W=40075016.6856;return [x/W+.5,.5-y/W]}
+  const sn=Math.sin(y*Math.PI/180);return [(x+180)/360,.5-Math.log((1+sn)/(1-sn))/(4*Math.PI)]}
+function jbParse(feat,vi){
+  const pr=feat.properties||{},pnu=String(pr.pnu||'');let txt='';
+  if(pnu.length>=19){const bon=parseInt(pnu.slice(11,15),10),bu=parseInt(pnu.slice(15,19),10);
+    if(isFinite(bon))txt=(pnu[10]==='2'?'산':'')+bon+(bu?'-'+bu:'')}
+  if(!txt){const bon=parseInt(pr.bonbun,10),bu=parseInt(pr.bubun,10);
+    if(isFinite(bon))txt=(/산/.test(pr.jibun||'')?'산':'')+bon+(bu?'-'+bu:'');
+    else txt=String(pr.jibun||'').replace(/\s*[가-힣]$/,'').trim()}
+  if(!txt)return null;
+  const g=feat.geometry;if(!g||!g.coordinates)return null;
+  const polys=g.type==='MultiPolygon'?g.coordinates:g.type==='Polygon'?[g.coordinates]:null;if(!polys)return null;
+  let best=null,ba=-1;
+  for(const poly of polys){const ring=poly[0];if(!ring||ring.length<3)continue;
+    let A=0,cx=0,cy=0,x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;const pts=ring.map(q=>jbToWorld(q[0],q[1],vi));
+    for(let i=0;i<pts.length;i++){const a=pts[i],b=pts[(i+1)%pts.length],cr=a[0]*b[1]-b[0]*a[1];A+=cr;cx+=(a[0]+b[0])*cr;cy+=(a[1]+b[1])*cr;
+      x0=Math.min(x0,a[0]);y0=Math.min(y0,a[1]);x1=Math.max(x1,a[0]);y1=Math.max(y1,a[1])}
+    const area=Math.abs(A)/2;
+    if(area>ba){ba=area;best=Math.abs(A)>1e-18?{x:cx/(3*A),y:cy/(3*A),x0,y0,x1,y1}:{x:(x0+x1)/2,y:(y0+y1)/2,x0,y0,x1,y1}}}
+  if(!best)return null;
+  if(best.x<best.x0||best.x>best.x1||best.y<best.y0||best.y>best.y1){best.x=(best.x0+best.x1)/2;best.y=(best.y0+best.y1)/2}
+  return {t:txt,x:best.x,y:best.y,w:best.x1-best.x0,h:best.y1-best.y0}}
+async function jbLoad(tx,ty,tz){
+  const key=tz+'/'+tx+'/'+ty,old=M.jb.get(key);
+  if(old&&(old.state==='load'||old.state==='ok'||(old.state==='bad'&&Date.now()-old.t<20000)))return;
+  const ent={state:'load',f:[],t:Date.now()};M.jb.set(key,ent);
+  if(M.jb.size>160){const it=M.jb.keys();for(let i=0;i<40;i++)M.jb.delete(it.next().value)}
+  const vi=jbVar;
+  try{
+    let page=1,tot=1;
+    while(page<=tot&&page<=4){
+      const d=await vwCall(jbUrl(tx,ty,tz,page,vi)),r=d&&d.response;
+      if(r&&r.status==='OK'&&r.result&&r.result.featureCollection){
+        for(const f of r.result.featureCollection.features||[]){const q=jbParse(f,vi);if(q)ent.f.push(q)}
+        tot=+(r.page&&r.page.total)||1;page++}
+      else if(r&&r.status==='NOT_FOUND')break;
+      else throw new Error((r&&r.error&&(r.error.text||r.error.code))||'응답 오류')}
+    ent.state='ok';M.jbOk++;requestDraw()}
+  catch(e){
+    ent.state='bad';ent.t=Date.now();
+    if(vi===jbVar&&!M.jbOk&&++M.jbErr>=3){
+      if(jbVar<JBV.length-1){jbVar++;M.jb.clear();M.jbErr=0}else M.jbDead=true}
+    requestDraw()}}
+function drawJibun(c,w,h,z,n,x0,x1,y0,y1){
+  if((x1-x0+1)*(y1-y0+1)>30)return;
+  c.font='600 11.5px '+(M.col.font||'sans-serif');c.textAlign='center';c.textBaseline='middle';c.lineWidth=3;c.lineJoin='round';c.strokeStyle=M.col.surf;c.fillStyle=M.col.ink;
+  const used=new Set();let cnt=0;
+  for(let ty=y0;ty<=y1;ty++)for(let tx=x0;tx<=x1;tx++){
+    const k=((tx%n)+n)%n,ent=M.jb.get(JB_Z+'/'+k+'/'+ty);
+    if(!ent||ent.state!=='ok'){if(!ent||ent.state==='bad')jbLoad(k,ty,JB_Z);continue}
+    for(const f of ent.f){
+      if(cnt>=900)return;
+      const x=(f.x-M.cx)*z+w/2,y=(f.y-M.cy)*z+h/2;if(x<-30||y<-10||x>w+30||y>h+10)continue;
+      if(f.w*z<f.t.length*6.4+4||f.h*z<13)continue;
+      const kk=Math.round(x/44)+','+Math.round(y/15);if(used.has(kk))continue;used.add(kk);
+      c.strokeText(f.t,x,y);c.fillText(f.t,x,y);cnt++}}
+  c.textAlign='left'}
+
 const SC=()=>256*Math.pow(2,M.z);
 const sx=wx=>(wx-M.cx)*SC()+M.w/2, sy=wy=>(wy-M.cy)*SC()+M.h/2;
 function readColors(){M.col={ok:cssv('--ok'),mark:cssv('--mark'),acc:cssv('--accent'),surf:cssv('--surface'),ink:cssv('--ink'),bg:cssv('--canvas'),gps:cssv('--gps'),font:cssv('--font')};requestDraw()}
@@ -470,7 +541,10 @@ function draw(){
       for(let ty=y0;ty<=y1;ty++)for(let tx=x0;tx<=x1;tx++){
         const t=getTile('cad',tz,((tx%n)+n)%n,ty);
         if(t.ok)c.drawImage(t.img,sx(tx/n),sy(ty/n),ts+.6,ts+.6)}
-      if(S.lbl&&cadVar<2&&tz>=16){
+      if(S.lbl&&!M.jbDead&&tz>=JB_Z){
+        const jn=Math.pow(2,JB_Z),jx0=Math.floor((M.cx-w/2/SC())*jn),jx1=Math.floor((M.cx+w/2/SC())*jn),jy0=Math.max(0,Math.floor((M.cy-h/2/SC())*jn)),jy1=Math.min(jn-1,Math.floor((M.cy+h/2/SC())*jn));
+        drawJibun(c,w,h,SC(),jn,jx0,jx1,jy0,jy1)}
+      if(S.lbl&&M.jbDead&&cadVar<2&&tz>=16){
         for(let ty=y0;ty<=y1;ty++)for(let tx=x0;tx<=x1;tx++){
           const t=getTile('cadl',tz,((tx%n)+n)%n,ty);
           if(t.ok)c.drawImage(t.img,sx(tx/n),sy(ty/n),ts+.6,ts+.6)}}}}
@@ -1289,10 +1363,21 @@ document.addEventListener('change',e=>{
   if(t.dataset&&t.dataset.laycol){const L=S.layers.find(l=>l.id===t.dataset.laycol);if(L){L.color=t.value;persist(()=>idb.put('layers',L));requestDraw()}}});
 
 /* ================= 연속지적도 (브이월드 WMS) ================= */
-function resetCad(full){if(full)cadVar=0;[...M.tiles.keys()].forEach(k=>{if(k.startsWith('cad/')||k.startsWith('cadl/'))M.tiles.delete(k)});M.lOk=0;M.lErr=0;M.lWarn=0;M.cOk=0;M.cErr=0;$('#cadNote').hidden=true}
+function resetCad(full){if(full){cadVar=0;jbVar=0;M.jb.clear();M.jbOk=0;M.jbErr=0;M.jbDead=false}[...M.tiles.keys()].forEach(k=>{if(k.startsWith('cad/')||k.startsWith('cadl/'))M.tiles.delete(k)});M.lOk=0;M.lErr=0;M.lWarn=0;M.cOk=0;M.cErr=0;$('#cadNote').hidden=true}
 function syncLbl(){$('#btnLbl').setAttribute('aria-pressed',String(!!S.lbl));requestDraw()}
 function syncCad(){$('#btnCad').setAttribute('aria-pressed',String(!!(S.cad&&S.vkey)));if(!S.cad)$('#cadNote').hidden=true;requestDraw()}
 
+
+async function jbTest(tx,ty){
+  const out=[];
+  for(let vi=0;vi<JBV.length;vi++){
+    try{const d=await jsonp(jbUrl(tx,ty,17,1,vi)),r=d&&d.response;
+      if(r&&r.status==='OK'&&r.result&&r.result.featureCollection){
+        const fs=r.result.featureCollection.features||[],q=fs.map(f=>jbParse(f,vi)).filter(Boolean);
+        if(q.length){jbVar=vi;M.jb.clear();M.jbDead=false;M.jbErr=0;requestDraw();return '지번 글자 데이터 정상 (필지 '+q.length+'개, 예: '+q.slice(0,3).map(a=>a.t).join(', ')+')'}}
+      out.push('방식 '+(vi+1)+': '+(r&&r.status==='ERROR'?((r.error&&(r.error.text||r.error.code))||'오류'):(r&&r.status)||'응답 없음'))}
+    catch(e){out.push('방식 '+(vi+1)+': 연결 실패')}}
+  return '지번 글자 데이터 실패 → '+out.join(' / ')+' (키 신청 항목에 "2D 데이터 API"가 있는지 확인. 실패하면 지번은 기존 글자 이미지로 대신 표시)'}
 async function cadTest(){
   const m=$('#cadMsg');if(!m||!S.vkey)return;m.textContent='지적도 서버에 연결하는 중…';
   const z=17,n=1<<z,lx=(126.9779+180)/360,sn=Math.sin(37.5663*Math.PI/180),ly=.5-Math.log((1+sn)/(1-sn))/(4*Math.PI);
@@ -1301,14 +1386,14 @@ async function cadTest(){
   for(let v=0;v<CADV.length;v++){
     const u=cadUrl(z,tx,ty,v);let r='';
     try{const res=await fetch(u,{cache:'no-store'});const ct=res.headers.get('content-type')||'';
-      if(/image/i.test(ct)){okMsg(v);return}
+      if(/image/i.test(ct)){okMsg(v);m.textContent+=' · '+await jbTest(tx,ty);return}
       r=(await res.text()).replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim().slice(0,160)}
     catch(e){
       r=await new Promise(ok=>{const im=new Image();const t=setTimeout(()=>ok('timeout'),8000);im.onload=()=>{clearTimeout(t);ok('IMG')};im.onerror=()=>{clearTimeout(t);ok('ERR')};im.src=u});
-      if(r==='IMG'){okMsg(v);return}
+      if(r==='IMG'){okMsg(v);m.textContent+=' · '+await jbTest(tx,ty);return}
       r=r==='timeout'?'응답 시간 초과':'오류 응답 또는 차단'}
     out.push('방식 '+(v+1)+': '+r)}
-  m.textContent='실패 → '+out.join(' / ')+' · 점검: ① 키 발급 시 서비스 URL에 '+location.origin+' 등록 ② 키 신청 항목에 WMS/WFS 지도 API 포함 ③ 키 승인 상태·만료일 ④ 방화벽·광고 차단 확장'}
+  m.textContent='실패 → '+out.join(' / ')+' · 점검: ① 키 발급 시 서비스 URL에 '+location.origin+' 등록 ② 키 신청 항목에 WMS/WFS 지도 API 포함 ③ 키 승인 상태·만료일 ④ 방화벽·광고 차단 확장 · '+await jbTest(tx,ty)}
 function openKey(){
   openModal(`<div class="dlg"><h2>지적도 인증키</h2>
   <p class="muted">브이월드(vworld.kr)에서 발급받은 인증키를 붙여 넣으세요. 키는 이 폰의 브라우저에만 저장됩니다.</p>
@@ -1415,7 +1500,7 @@ document.addEventListener('click',async e=>{
     case 'layDel':{if(b.dataset.armed!=='1'){b.dataset.armed='1';b.textContent='삭제 확인';setTimeout(()=>{if(b.isConnected){b.dataset.armed='';b.textContent='삭제'}},3500);break}
       const id=b.dataset.id;S.layers=S.layers.filter(l=>l.id!==id);if(S.pick&&S.pick.lid===id)hideInfo();persist(()=>idb.del('layers',id));renderLayList();requestDraw();break}
     case 'infoClose':hideInfo();requestDraw();break;
-    case 'lbl':S.lbl=!S.lbl;try{localStorage.setItem('fn_lbl',S.lbl?'1':'0')}catch(err){}syncLbl();toast(S.lbl?'지번 라벨을 켰습니다. 지도를 더 확대하면 글자가 보입니다':'지번 라벨을 껐습니다');break;
+    case 'lbl':S.lbl=!S.lbl;try{localStorage.setItem('fn_lbl',S.lbl?'1':'0')}catch(err){}syncLbl();toast(S.lbl?'지번 라벨을 켰습니다. 지도를 크게 확대하면 필지마다 본번-부번이 보입니다':'지번 라벨을 껐습니다');break;
     case 'cad':if(!S.vkey){openKey();break}S.cad=!S.cad;syncCad();toast(S.cad?'지적도를 켰습니다. 지도를 확대하면 필지 경계가 보입니다':'지적도를 껐습니다');break;
     case 'openKey':openKey();break;
     case 'keySave':{const v=($('#keyIn').value||'').trim();if(!v){toast('인증키를 입력하세요');break}
