@@ -868,6 +868,7 @@ function renderTbl(){
     ${S.vkey?'':'<p class="warn">인증키가 아직 없습니다. 아래 "지적도 인증키 설정"에서 먼저 넣어 주세요.</p>'}
     <div class="geoBar"><i id="geoBar" style="width:${I.geo?Math.round(100*I.geoN/Math.max(1,n)):0}%"></i></div>
     <p class="muted" id="geoMsg" style="min-height:20px">${I.geo?`${feats.length.toLocaleString()}곳 찾음 / 못 찾음 ${I.skipped.toLocaleString()}곳${I.errN?` (통신 오류 ${I.errN.toLocaleString()}곳 포함 — 다시 찾기로 재시도)`:''}`:`주소 ${n.toLocaleString()}건`}</p>
+    <button class="btn sm" data-act="tblTest" style="margin-bottom:8px" ${S.vkey?'':'disabled'}>브이월드 연결 테스트</button>
     <button class="btn pri" id="tblGeo" data-act="tblGeo" style="width:100%" ${S.vkey&&n?'':'disabled'}>${I.geo?'다시 찾기':'주소로 위치 찾기 시작'}</button>`}
   body.innerHTML=`<p class="ok-t">${esc(I.g.name)} · ${I.rows.length.toLocaleString()}행 · 열 ${H.length}개</p>
   <div class="field"><label>위치는 어떻게 정할까요</label><div class="seg">${seg}</div></div>
@@ -944,10 +945,13 @@ function tblFail(){
   saveBlob('미매칭_'+I.g.name+'.csv',new Blob(['\uFEFF'+out.map(r=>r.map(csvCell).join(',')).join('\r\n')],{type:'text/csv'}));
   toast(`미매칭 ${out.length-1}건을 저장했습니다`)}
 function jsonp(url,tmo=12000){return new Promise((res,rej)=>{
-  const cb='vw'+Math.random().toString(36).slice(2),sc=document.createElement('script');
-  const t=setTimeout(()=>{cl();rej(new Error('시간 초과'))},tmo);
+  const cb='vw'+Math.random().toString(36).slice(2),sc=document.createElement('script');let ok=false;
+  const err=(kind,m)=>Object.assign(new Error(m),{kind});
+  const t=setTimeout(()=>{cl();rej(err('timeout','응답 시간 초과'))},tmo);
   function cl(){clearTimeout(t);delete window[cb];sc.remove()}
-  window[cb]=d=>{cl();res(d)};sc.onerror=()=>{cl();rej(new Error('네트워크 오류'))};
+  window[cb]=d=>{ok=true;cl();res(d)};
+  sc.onload=()=>{if(!ok){cl();rej(err('nocb','응답이 JSONP 형식이 아님'))}};
+  sc.onerror=()=>{cl();rej(err('load','스크립트를 받지 못함'))};
   sc.src=url+'&callback='+cb;document.head.appendChild(sc)})}
 function addrVariants(addr){
   let a=String(addr).replace(/\s+/g,' ').trim();
@@ -959,12 +963,20 @@ async function geocode1(addr){
     for(const type of types){
       const u='https://api.vworld.kr/req/address?service=address&request=getcoord&version=2.0&crs=epsg:4326&format=json&errorformat=json&refine=true&simple=false'
         +'&type='+type+'&address='+encodeURIComponent(v)+'&key='+encodeURIComponent(S.vkey)+'&domain='+encodeURIComponent(location.hostname);
-      let d;for(let t=0;;t++){try{d=await jsonp(u);break}catch(e){if(t>=2)throw e;await new Promise(r=>setTimeout(r,400*(t+1)))}}
+      let d;for(let t=0;;t++){try{d=await jsonp(u);break}catch(e){if(t>=2||e.kind==='nocb')throw e;await new Promise(r=>setTimeout(r,400*(t+1)))}}
       const r=d&&d.response;
       if(r&&r.status==='OK'&&r.result&&r.result.point){const x=parseFloat(r.result.point.x),y=parseFloat(r.result.point.y);if(isFinite(x)&&isFinite(y))return [x,y]}
       if(r&&r.status==='ERROR'){const m=(r.error&&(r.error.text||r.error.code))||'오류';
         if(/KEY|키|INCORRECT|인증|DOMAIN|도메인|INVALID|LIMIT|초과/i.test(m))throw Object.assign(new Error('브이월드 오류: '+m),{fatal:true})}}}
   return null}
+async function vwTest(){
+  const m=$('#geoMsg');if(!m||!S.vkey)return;m.textContent='브이월드에 연결하는 중…';
+  const u='https://api.vworld.kr/req/address?service=address&request=getcoord&version=2.0&crs=epsg:4326&format=json&errorformat=json&type=parcel&address='+encodeURIComponent('경기도 고양시 덕양구 주교동 600')+'&key='+encodeURIComponent(S.vkey)+'&domain='+encodeURIComponent(location.hostname);
+  try{const d=await jsonp(u),r=d&&d.response;
+    if(r&&r.status==='OK')m.textContent='연결 성공: 인증키와 서비스 URL이 정상입니다.';
+    else if(r&&r.status==='ERROR')m.textContent='브이월드 오류: '+((r.error&&(r.error.text||r.error.code))||JSON.stringify(r))+' → 인증키·서비스 URL('+location.origin+') 등록과 "지오코더/검색 API" 선택 여부를 확인하세요.';
+    else m.textContent='연결은 됐지만 결과가 없습니다: '+(r&&r.status||'알 수 없음')}
+  catch(e){m.textContent=e.kind==='load'?'브이월드(api.vworld.kr)에 연결되지 않습니다. 인터넷, 기관 방화벽·망 분리, 광고 차단 확장 프로그램을 확인하세요.':e.kind==='nocb'?'브이월드가 응답했지만 JSONP 형식이 아닙니다. 인증키나 서비스 URL 등록 문제일 수 있습니다.':'응답이 없습니다(시간 초과). 네트워크가 느리거나 차단되었을 수 있습니다.'}}
 async function tblGeo(){
   const I=IMP;if(!I||I.kind!=='table'||!S.vkey)return;
   const ai=I.headers.indexOf(I.addrF);if(ai<0){toast('주소 열을 먼저 고르세요');return}
@@ -974,11 +986,12 @@ async function tblGeo(){
   const upd=()=>{const b=$('#geoBar'),m=$('#geoMsg');if(b)b.style.width=Math.round(100*done/total)+'%';if(m)m.textContent=`찾는 중 ${done.toLocaleString()} / ${total.toLocaleString()} (찾음 ${I.geoN.toLocaleString()})`};
   const worker=async()=>{while(!I.stop&&!fatal){const k=next++;if(k>=total)return;const i=idx[k];
     try{const g=await geocode1(I.rows[i][ai]);streak=0;if(g){I.geo[i]=g;I.geoN++}else I.why[i]='V-World에서 주소를 찾지 못함 (지번·도로명 표기 확인)'}
-    catch(e){if(e.fatal)fatal=e;else{I.errN++;I.why[i]='통신 오류 (다시 찾기로 재시도)';if(++streak>=8)fatal=new Error('브이월드에 연결되지 않습니다. 인터넷이나 기관 차단(방화벽)을 확인하세요')}}
+    catch(e){if(e.fatal)fatal=e;else if(e.kind==='nocb')fatal=new Error('브이월드 응답을 해석하지 못했습니다. 인증키가 맞는지, 키 신청 때 등록한 서비스 URL이 이 앱 주소와 같은지 확인하세요 (연결 테스트 버튼)');else{I.errN++;I.why[i]='통신 오류 (다시 찾기로 재시도)';if(++streak>=8)fatal=new Error('브이월드(api.vworld.kr)에 연결되지 않습니다. 인터넷, 기관 방화벽·망 분리 차단, 브라우저 확장(광고 차단 등)을 확인하세요 (연결 테스트 버튼)')}}
     done++;if(done%5===0)upd()}};
   await Promise.all([worker(),worker(),worker()]);
   if(IMP!==I)return;
   if(fatal)toast(fatal.message,6000);else if(I.stop)toast('중지했습니다. 찾은 곳만 불러올 수 있습니다');
+  else if(I.errN&&I.errN>=total)toast('브이월드(api.vworld.kr)에 연결되지 않습니다. 인터넷, 기관 방화벽·망 분리 차단, 광고 차단 확장을 확인하세요 (연결 테스트 버튼)',6000);
   else if(!I.geoN)toast('찾은 주소가 없습니다. 인증키·인터넷 연결·주소 열을 확인하세요',5000);
   renderTbl()}
 function xlsTemplate(){
@@ -1343,6 +1356,7 @@ document.addEventListener('click',async e=>{
     case 'tblMode':if(IMP&&IMP.kind==='table'){IMP.mode=b.dataset.m;renderTbl()}break;
     case 'tblGeo':tblGeo();break;
     case 'tblFail':tblFail();break;
+    case 'tblTest':vwTest();break;
     case 'tblGeoStop':if(IMP)IMP.stop=true;break;
     case 'impGo':impGo(b);break;
     case 'openExport':openExport();break;
