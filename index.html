@@ -839,7 +839,7 @@ function buildTable(I){
     else if(I.mode==='xy'){if(xi<0||yi<0)why='X·Y 열이 선택되지 않음';else if(!r[xi]&&!r[yi])why='X·Y 좌표가 비어 있음';else if(!isFinite(parseNum(r[xi]))||!isFinite(parseNum(r[yi])))why='X·Y 좌표가 숫자가 아님';x=parseNum(r[xi]);y=parseNum(r[yi]);if(isFinite(x)&&isFinite(y)){const q=toLngLat(x,y,I.epsg);lng=q[0];lat=q[1]}}
     else{const g=I.geo&&I.geo[ri];if(g){lng=g[0];lat=g[1];x=lng;y=lat}else why=(I.why&&I.why[ri])||'위치를 아직 찾지 않음'}
     if(!isFinite(lng)||!isFinite(lat)||Math.abs(lat)>90||Math.abs(lng)>180){I.skipped++;I.reasons[ri]=why||'좌표가 올바른 범위를 벗어남(좌표계 확인)';if(I.failed.length<12)I.failed.push((ni>=0&&r[ni])||(ai>=0&&r[ai])||'행 '+(ri+2));return}
-    const at={};H.forEach((h,k)=>at[h]=r[k]);if(I.mode==='cad'&&I.match&&I.match[ri])at['매칭구분']=I.match[ri];
+    const at={};H.forEach((h,k)=>at[h]=r[k]);
     out.push({i:out.length,name:(ni>=0&&r[ni])||'지점 '+(out.length+1),addr:ai>=0?r[ai]:'',x,y,lng,lat,attrs:at})});
   return out}
 function renderTbl(){
@@ -860,8 +860,7 @@ function renderTbl(){
     <div class="field"><label for="cdLay">지적도 레이어</label><select id="cdLay">${PL.map(l=>`<option value="${l.id}" ${l.id===I.cl?'selected':''}>${esc(l.name)}</option>`).join('')}</select></div>
     <div class="field"><label for="cdJi">레이어의 지번 필드</label><select id="cdJi">${fo(0,I.cj,false)}</select></div>
     <div class="field"><label for="cdDo">레이어의 동(법정동) 이름 필드</label><select id="cdDo">${fo(0,I.cd,true)}</select></div>
-    <label class="chk"><input type="checkbox" id="cdApx" ${I.apx?'checked':''}> 근사 위치도 사용 (같은 본번의 다른 부번, 또는 앞뒤 3 이내 인접 지번. 속성의 "매칭구분"에 표시)</label>
-    <p class="${I.geoN?'ok-t':'warn'}">${I.geoN.toLocaleString()}곳 찾음${I.nApx?` (그중 근사 ${I.nApx.toLocaleString()}곳)`:''} / 못 찾음 ${(I.rows.length-I.geoN).toLocaleString()}곳${I.cadAmb?` (지번이 겹쳐 제외 ${I.cadAmb.toLocaleString()}곳)`:''}</p>
+    <p class="${I.geoN?'ok-t':'warn'}">${I.geoN.toLocaleString()}곳 찾음 / 못 찾음 ${(I.rows.length-I.geoN).toLocaleString()}곳${I.cadAmb?` (지번이 겹쳐 제외 ${I.cadAmb.toLocaleString()}곳)`:''}</p>
     ${I.cd<0?'<p class="warn">동 이름 필드가 없으면 같은 지번이 여러 동에 있을 때 제외됩니다. 동 이름이 든 필드를 고르세요.</p>':''}`}
   else{
     const n=I.rows.filter(r=>r[H.indexOf(I.addrF)]).length;
@@ -883,7 +882,6 @@ function renderTbl(){
   const bind=(id,k)=>{const e=$('#'+id);if(e)e.onchange=ev=>{I[k]=ev.target.value;if(k==='epsg')I.epsg=+ev.target.value;if(k==='addrF'){I.geo=null}renderTbl()}};
   const cl=(id,fn)=>{const e=$('#'+id);if(e)e.onchange=ev=>{fn(ev.target.value);I.geo=null;I.cadKey='';renderTbl()}};
   cl('cdLay',v=>{I.cl=v;I.cj=I.cd=undefined});cl('cdJi',v=>I.cj=+v);cl('cdDo',v=>I.cd=+v);
-  const ax=$('#cdApx');if(ax)ax.onchange=ev=>{I.apx=ev.target.checked;I.geo=null;I.cadKey='';renderTbl()};
   bind('tbName','nameF');bind('tbAddr','addrF');bind('tbLat','latF');bind('tbLng','lngF');bind('tbX','xF');bind('tbY','yF');bind('impCrs','epsg')}
 
 function cadLayers(){return S.layers.filter(l=>l.kind==='poly'&&l.attrs&&l.fields.length)}
@@ -906,13 +904,12 @@ function excelWhy(addr){
   return '동 이름은 있으나 지번이 없음 (단지·건물명만 있는 주소)'}
 function runCad(I){
   const PL=cadLayers();let L=PL.find(l=>l.id===I.cl);if(!L){L=PL[0];I.cl=L?L.id:null;I.cj=I.cd=undefined}
-  if(I.apx==null)I.apx=true;
   if(!L){I.geo=new Array(I.rows.length).fill(null);I.geoN=0;I.cadAmb=0;I.why=I.rows.map(()=>'지적도 레이어가 없음');I.match=[];return}
   if(I.cj==null){I.cj=Math.max(0,guessLabel(L.fields,true));}
   if(I.cd==null){let k=L.fields.findIndex((f,i)=>i!==I.cj&&/법정동|읍면동|^emd|동명|addr|주소|^a2$/i.test(f));
     if(k<0){const n=Math.min(L.nF,300);let best=-1,bc=0;L.fields.forEach((f,i)=>{if(i===I.cj)return;let c=0;for(let r=0;r<n;r++){const row=L.attrs[r];if(row&&lastDong(row[i]))c++}if(c>bc&&c>n*.5){bc=c;best=i}});k=best}
     I.cd=k}
-  const ck=[L.id,I.cj,I.cd,I.addrF,I.rows.length,I.apx].join('|');if(I.cadKey===ck&&I.geo)return;I.cadKey=ck;
+  const ck=[L.id,I.cj,I.cd,I.addrF,I.rows.length].join('|');if(I.cadKey===ck&&I.geo)return;I.cadKey=ck;
   const idx=new Map();
   for(let i=0;i<L.nF;i++){if(!L.alive[i])continue;const row=L.attrs[i];if(!row)continue;const jb=normJibun(row[I.cj]);if(!jb)continue;
     const key=(I.cd>=0?lastDong(row[I.cd]):'')+'|'+jb;const a=idx.get(key);if(a)a.push(i);else idx.set(key,[i])}
@@ -922,23 +919,17 @@ function runCad(I){
     const nk=d+'|'+(san?'산':'');if(!nums.has(nk))nums.set(nk,new Set());nums.get(nk).add(bn)}
   const nsort=new Map();for(const [k,v] of nums)nsort.set(k,[...v].sort((a,b)=>a-b));
   const ai=I.headers.indexOf(I.addrF);I.geo=new Array(I.rows.length).fill(null);I.geoN=0;I.cadAmb=0;I.why=new Array(I.rows.length).fill('');I.match=new Array(I.rows.length).fill('');I.nApx=0;
-  const put=(ri,list,why)=>{const p=labelPos(L,list[0]);I.geo[ri]=[p[0]*360-180,Math.atan(Math.sinh(Math.PI*(1-2*p[1])))*180/Math.PI];I.geoN++;I.match[ri]=why;if(why!=='정확')I.nApx++};
+  const put=(ri,list)=>{const p=labelPos(L,list[0]);I.geo[ri]=[p[0]*360-180,Math.atan(Math.sinh(Math.PI*(1-2*p[1])))*180/Math.PI];I.geoN++};
   const dk=k=>I.cd>=0?k[0]:'';
   I.rows.forEach((r,ri)=>{const k=ai>=0?excelKey(r[ai]):null;if(!k){I.why[ri]=ai>=0&&r[ai]?excelWhy(r[ai]):'주소가 비어 있음';return}
     let list=idx.get(dk(k)+'|'+k[1]);
     if(I.cd<0&&list&&list.length>1){I.cadAmb++;I.why[ri]='같은 지번이 여러 동에 있어 특정할 수 없음 (동 이름 필드를 선택하세요)';return}
-    if(list){put(ri,list,'정확');return}
+    if(list){put(ri,list);return}
     const san=k[1][0]==='산',bn=parseInt(k[1].replace('산',''),10);
     const label=`'${k[0]} ${k[1]}'`;
-    if(I.apx){
-      const sib=bons.get(dk(k)+'|'+(san?'산':'')+bn);
-      if(sib&&sib.length){const kk=sib[0];put(ri,idx.get(kk),`근사: 지적도에 ${kk.split('|')[1]}만 있어 같은 본번의 필지 위치 사용`);return}
-      const arr=nsort.get(dk(k)+'|'+(san?'산':''));
-      if(arr&&arr.length){let best=null;for(const v of arr){if(best==null||Math.abs(v-bn)<Math.abs(best-bn))best=v;if(v>bn+3)break}
-        if(best!=null&&Math.abs(best-bn)<=3){const kk=bons.get(dk(k)+'|'+(san?'산':'')+best)[0];put(ri,idx.get(kk),`근사: ${k[1]} 없음, 인접 지번 ${kk.split('|')[1]} 위치 사용`);return}}}
     I.why[ri]=(I.cd>=0&&!dongs.has(k[0]))?`지적도 레이어에 '${k[0]}' 필지가 하나도 없음 (레이어가 그 지역을 포함하는지, 동 이름 필드가 맞는지 확인)`
       :bons.has(dk(k)+'|'+(san?'산':'')+bn)?`${label} 지번은 없고 같은 본번의 다른 부번만 있음 (분할·합병 가능성)`
-      :`${label} 지번이 지적도에 없음 (지적도 기준일이 다르거나 신규·폐지 지번${I.apx?', 인접 지번도 없음':''})`})}
+      :`${label} 지번이 지적도에 없음 (지적도 기준일이 다르거나 신규·폐지 지번)`})}
 function failBox(I){
   if(!I.skipped||(I.mode==='addr'&&!I.geo))return '';
   const c={};I.reasons.forEach(r=>{if(r){const k=r.replace(/'[^']*'/g,"'…'");c[k]=(c[k]||0)+1}});
