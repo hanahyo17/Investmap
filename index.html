@@ -61,6 +61,10 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent}
 
 #listView{display:flex;flex-direction:column;background:var(--bg)}
 .search{padding:10px max(16px,env(safe-area-inset-right,0px)) 6px max(16px,env(safe-area-inset-left,0px))}
+.lctl{display:flex;gap:8px;align-items:center;margin-top:8px}
+.lctl .seg{flex:1;margin:0}.lctl .seg button{min-height:40px}
+.lctl select{flex:none;min-height:40px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font:inherit;font-size:13px;padding:0 6px;max-width:42%}
+.lcnt{font-size:12.5px;color:var(--muted);margin-top:6px}
 .search input{width:100%;min-height:44px;border:1px solid var(--line);border-radius:8px;padding:0 12px;background:var(--surface)}
 #list{list-style:none;margin:0;padding:0 0 12px;overflow:auto;flex:1;min-height:0}
 #list li button{width:100%;text-align:left;display:grid;grid-template-columns:auto 1fr auto;gap:2px 12px;align-items:center;border:0;border-bottom:1px solid var(--line);background:transparent;padding:10px max(16px,env(safe-area-inset-right,0px)) 10px max(16px,env(safe-area-inset-left,0px));min-height:60px}
@@ -125,6 +129,14 @@ textarea#memo{width:100%;min-height:96px;resize:vertical;border:1px solid var(--
 .laylist input[type=checkbox]{width:22px;height:22px;accent-color:var(--accent);flex:none}
 .laylist input[type=color]{width:36px;height:36px;border:1px solid var(--line);border-radius:8px;padding:2px;background:var(--surface);flex:none}
 .laylist small{color:var(--muted)}
+.laylist li{flex-wrap:wrap}
+.lablane{flex:0 0 100%;display:flex;align-items:center;gap:8px;padding:0 0 8px 32px;font-size:13px}
+.lablane label{flex:none;font-weight:700}
+.lablane select{flex:1;min-width:0;min-height:40px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);padding:0 8px;font:inherit}
+.seg{display:flex;gap:6px;margin:4px 0}
+.seg button{flex:1;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font:inherit;font-size:13px;font-weight:700}
+.seg button[aria-pressed=true]{background:var(--accent);color:#fff;border-color:var(--accent)}
+.geoBar{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin:8px 0}.geoBar i{display:block;height:100%;width:0;background:var(--accent)}
 .field input[type=text]{width:100%;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 10px}
 #modal{position:fixed;inset:0;z-index:50;background:rgba(10,14,12,.55);display:flex;align-items:flex-end;justify-content:center;overscroll-behavior:contain}
 #modal[hidden]{display:none}
@@ -198,7 +210,10 @@ textarea#memo{width:100%;min-height:96px;resize:vertical;border:1px solid var(--
       <div id="cadNote" hidden>지적도를 불러오지 못했습니다. 인증키와 서비스 URL 등록을 확인하세요.<button class="btn sm" data-act="openKey">키 설정</button></div>
     </section>
     <section id="listView" hidden>
-      <div class="search"><input id="q" type="search" placeholder="장소명·주소 검색" autocomplete="off"></div>
+      <div class="search"><input id="q" type="search" placeholder="장소명·주소 검색" autocomplete="off">
+        <div class="lctl"><div class="seg" id="lf"><button data-act="lfilt" data-v="all">전체</button><button data-act="lfilt" data-v="done">기록완료</button><button data-act="lfilt" data-v="todo">미기록</button></div>
+        <select id="ls" aria-label="정렬"><option value="auto">기본순</option><option value="no">번호순</option><option value="near">가까운 순</option><option value="name">이름순</option><option value="recent">최근 기록순</option></select></div>
+        <div class="lcnt" id="lcnt"></div></div>
       <ul id="list"></ul>
     </section>
     <aside id="sheet" hidden></aside>
@@ -215,6 +230,7 @@ textarea#memo{width:100%;min-height:96px;resize:vertical;border:1px solid var(--
 <input type="file" id="galIn" accept="image/*" multiple hidden>
 <input type="file" id="shpIn" multiple hidden>
 <input type="file" id="layIn" multiple hidden>
+<input type="file" id="xlsIn" hidden accept=".xlsx,.xlsm,.xls,.csv,.tsv,.txt,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
 
 <script>
 /*!
@@ -516,9 +532,17 @@ function fmtDist(m){return m<1000?Math.round(m)+'m':(m/1000).toFixed(1)+'km'}
 function hav(a,b,c,d){const r=Math.PI/180,x=(c-a)*r,y=(d-b)*r,h=Math.sin(x/2)**2+Math.cos(a*r)*Math.cos(c*r)*Math.sin(y/2)**2;return 12742000*Math.asin(Math.sqrt(h))}
 function renderList(){
   const ul=$('#list'),L=S.layer;if(!L){ul.innerHTML='<li class="empty">불러온 shp가 없습니다.</li>';return}
-  const q=S.q.trim().toLowerCase();
-  let arr=L.features.filter(f=>!q||f.name.toLowerCase().includes(q)||(f.addr||'').toLowerCase().includes(q));
-  if(S.loc){arr=arr.map(f=>({f,d:hav(S.loc.lat,S.loc.lng,f.lat,f.lng)})).sort((a,b)=>a.d-b.d)}else arr=arr.map(f=>({f,d:null}));
+  const q=S.q.trim().toLowerCase(),lf=S.lf||'all',ls=S.ls||'auto';
+  $('#lf').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===lf)));$('#ls').value=ls;
+  let arr=L.features.filter(f=>(!q||f.name.toLowerCase().includes(q)||(f.addr||'').toLowerCase().includes(q))&&(lf==='all'||(lf==='done')===hasData(f.i)));
+  const lastTs=i=>{let t=(S.recs.get(i)||{}).updated||0;(S.media.get(i)||[]).forEach(m=>{if(m.ts>t)t=m.ts});return t};
+  arr=arr.map(f=>({f,d:S.loc?hav(S.loc.lat,S.loc.lng,f.lat,f.lng):null}));
+  const mode=ls==='auto'?(S.loc?'near':'no'):ls;
+  if(mode==='near'&&S.loc)arr.sort((a,b)=>a.d-b.d);
+  else if(mode==='name')arr.sort((a,b)=>a.f.name.localeCompare(b.f.name,'ko'));
+  else if(mode==='recent')arr.sort((a,b)=>lastTs(b.f.i)-lastTs(a.f.i));
+  else arr.sort((a,b)=>a.f.i-b.f.i);
+  const st_=stats();$('#lcnt').textContent=`기록 ${st_.done} / 전체 ${st_.n}곳 · ${arr.length}곳 표시`+(ls==='near'&&!S.loc?' · 내 위치를 켜면 거리순이 됩니다':'');
   const total=arr.length;arr=arr.slice(0,300);
   ul.innerHTML=arr.length?arr.map(({f,d})=>{
     const ph=mediaOf(f.i,'photo').length,dr=mediaOf(f.i,'draw').length,mm=memoOf(f.i).trim()?1:0;
@@ -661,6 +685,7 @@ async function dSave(){
 /* ================= shp 불러오기 ================= */
 let IMP=null;
 function buildFeatures(I){
+  if(I.kind==='table')return buildTable(I);
   const out=[],epsg=I.epsg,rows=I.dbf?I.dbf.rows:[];
   I.shp.pts.forEach((pt,i)=>{
     if(!pt)return;const row=I.dbf?rows[i]:{};if(row===null)return;
@@ -672,7 +697,10 @@ function openImport(){
   IMP=null;$('#toast').classList.remove('on');
   openModal(`<div class="dlg"><h2>조사점 불러오기</h2>
   <p class="muted">조사할 장소가 담긴 점 shp입니다. .shp .dbf .prj 파일을 한꺼번에 선택하거나, 이 파일들을 묶은 ZIP 하나를 선택하세요. 파일은 이 기기의 브라우저 안에서만 읽고 외부로 보내지 않습니다.</p>
-  <button class="btn pri" style="width:100%" data-act="pickShp">파일 선택</button>
+  <button class="btn pri" style="width:100%" data-act="pickShp">shp 파일 선택</button>
+  <p class="muted" style="margin:14px 0 6px">또는 엑셀(.xlsx)·CSV 표에 장소명, 주소, 좌표가 있으면 표로 불러올 수 있습니다.</p>
+  <button class="btn pri" style="width:100%" data-act="pickXls">엑셀·CSV 파일 선택</button>
+  <button class="btn sm" style="margin-top:8px" data-act="xlsTpl">엑셀용 양식(CSV) 받기</button>
   <button class="btn sm" style="margin-top:8px" data-act="openKey">지적도 인증키 설정</button>
   <div id="impBody"></div>
   <div class="row"><button class="btn" data-act="close">닫기</button><button class="btn ok" id="impGo" data-act="impGo" disabled>불러오기</button></div></div>`)}
@@ -691,6 +719,7 @@ function reparse(){
   if(!F.includes(I.addrF))I.addrF=guessField(F,ADDR_RE)||''}
 function renderImp(){
   const I=IMP,body=$('#impBody');if(!I||!body)return;
+  if(I.kind==='table')return renderTbl();
   const feats=buildFeatures(I),F=I.dbf.fields,f0=feats[0];
   const outside=f0&&!(f0.lat>32.5&&f0.lat<39.5&&f0.lng>123.5&&f0.lng<132.5);
   const opt=(arr,sel,blank)=>(blank?`<option value="">(없음)</option>`:'')+arr.map(v=>`<option value="${esc(v)}" ${v===sel?'selected':''}>${esc(v)}</option>`).join('');
@@ -722,12 +751,150 @@ async function impGo(btn){
   const anyData=S.recs.size>0||S.media.size>0;
   if(anyData&&!(S.layer&&S.layer.sample)&&!I.confirmWipe){I.confirmWipe=true;btn.textContent='기존 기록을 지우고 불러오기 (한 번 더)';return}
   await wipeAll();
-  S.layer=prep({name:I.g.name,sample:false,epsg:I.epsg,nameField:I.nameF,addrField:I.addrF,fields:I.dbf.fields,loadedAt:Date.now(),features:feats});
-  const pm=curMeta();pm.hasLayer=true;pm.count=feats.length;pm.epsg=I.epsg;pm.sample=false;pm.updated=Date.now();
+  S.layer=prep({name:I.g.name,sample:false,epsg:impEpsg(I),nameField:I.nameF,addrField:I.addrF,fields:I.dbf.fields,loadedAt:Date.now(),features:feats});
+  const pm=curMeta();pm.hasLayer=true;pm.count=feats.length;pm.epsg=impEpsg(I);pm.sample=false;pm.updated=Date.now();
   if(/^(예시 업무|새 업무|업무 \d+)$/.test(pm.name))pm.name=I.g.name;
   await persist(async()=>{await idb.put('kv',S.layer,'layer:'+S.cur);await idb.put('proj',pm)});
   closeModal();refreshAll();setTab('map');fit();toast(`${feats.length.toLocaleString()}곳을 불러왔습니다`)}
 $('#shpIn').addEventListener('change',e=>{const fs=[...e.target.files];e.target.value='';if(fs.length)onShpPicked(fs)});
+
+/* ================= 엑셀·CSV 불러오기 ================= */
+function colIdx(ref){let n=0;for(const ch of ref.replace(/[^A-Za-z]/g,'').toUpperCase())n=n*26+ch.charCodeAt(0)-64;return n-1}
+async function parseXlsx(buf){
+  if(typeof JSZip==='undefined')throw new Error('ZIP 처리 도구를 불러오지 못했습니다');
+  const z=await JSZip.loadAsync(buf),dp=new DOMParser(),xml=async n=>{const f=z.file(n);return f?dp.parseFromString(await f.async('string'),'application/xml'):null};
+  const ss=[],sd=await xml('xl/sharedStrings.xml');
+  if(sd)for(const si of sd.getElementsByTagName('si')){let t='';const walk=n=>{for(const c of n.childNodes){if(c.nodeType!==1)continue;if(c.localName==='t')t+=c.textContent;else if(c.localName!=='rPh'&&c.localName!=='phoneticPr')walk(c)}};walk(si);ss.push(t)}
+  let paths=[];
+  const wb=await xml('xl/workbook.xml'),rl=await xml('xl/_rels/workbook.xml.rels');
+  if(wb&&rl){const tg={};for(const r of rl.getElementsByTagName('Relationship'))tg[r.getAttribute('Id')]=r.getAttribute('Target');
+    for(const sh of wb.getElementsByTagName('sheet')){const id=sh.getAttribute('r:id')||sh.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships','id');let t=tg[id];if(!t)continue;t=t.replace(/^\//,'');paths.push(t.startsWith('xl/')?t:'xl/'+t)}}
+  if(!paths.length)paths=Object.keys(z.files).filter(n=>/^xl\/worksheets\/sheet\d+\.xml$/.test(n)).sort();
+  if(!paths.length)throw new Error('엑셀 시트를 찾지 못했습니다');
+  for(const path of paths){
+    const d=await xml(path);if(!d)continue;const rows=[];
+    for(const r of d.getElementsByTagName('row')){
+      const arr=[];let seq=0;
+      for(const c of r.getElementsByTagName('c')){
+        const ref=c.getAttribute('r'),ci=ref?colIdx(ref):seq;seq=ci+1;const t=c.getAttribute('t');let v='';
+        if(t==='inlineStr'){v=[...c.getElementsByTagName('t')].map(x=>x.textContent).join('')}
+        else{const ve=c.getElementsByTagName('v')[0];if(ve){v=ve.textContent;if(t==='s')v=ss[+v]||'';else if(t==='b')v=v==='1'?'TRUE':'FALSE'}}
+        arr[ci]=String(v).trim()}
+      const ri=r.getAttribute('r');if(ri){const k=+ri-1;while(rows.length<k)rows.push([])}
+      rows.push(arr)}
+    if(rows.some(r=>r.some(v=>v)))return rows}
+  throw new Error('내용이 있는 시트를 찾지 못했습니다')}
+function decodeText(buf){
+  let b=new Uint8Array(buf);if(b[0]===0xEF&&b[1]===0xBB&&b[2]===0xBF)b=b.subarray(3);
+  try{return new TextDecoder('utf-8',{fatal:true}).decode(b)}catch(e){try{return new TextDecoder('euc-kr').decode(b)}catch(e2){return new TextDecoder().decode(b)}}}
+function parseCsv(t){
+  const first=t.split(/\r?\n/,1)[0]||'';const cnt=ch=>first.split(ch).length;
+  const d=cnt('\t')>cnt(',')&&cnt('\t')>=cnt(';')?'\t':cnt(';')>cnt(',')?';':',';
+  const rows=[];let row=[],cur='',q=false;
+  for(let i=0;i<t.length;i++){const ch=t[i];
+    if(q){if(ch==='"'){if(t[i+1]==='"'){cur+='"';i++}else q=false}else cur+=ch}
+    else if(ch==='"')q=true;
+    else if(ch===d){row.push(cur.trim());cur=''}
+    else if(ch==='\n'||ch==='\r'){if(ch==='\r'&&t[i+1]==='\n')i++;row.push(cur.trim());rows.push(row);row=[];cur=''}
+    else cur+=ch}
+  if(cur!==''||row.length){row.push(cur.trim());rows.push(row)}
+  return rows}
+const LAT_RE=/위도|^lat|latitude/i,LNG_RE=/경도|^lon|^lng|longitude/i,X_RE=/^x$|x\s*좌표|^x[_ ]|동서|east/i,Y_RE=/^y$|y\s*좌표|^y[_ ]|남북|north/i;
+async function onXlsPicked(file){
+  const body=$('#impBody');if(!body)return;body.innerHTML='<p class="muted">읽는 중…</p>';
+  try{
+    if(/\.xls$/i.test(file.name))throw new Error('.xls(구형 엑셀)은 읽을 수 없습니다. 엑셀에서 "다른 이름으로 저장"을 눌러 .xlsx 또는 CSV로 저장한 뒤 다시 선택하세요');
+    const buf=await file.arrayBuffer();
+    const raw=/\.(xlsx|xlsm)$/i.test(file.name)?await parseXlsx(buf):parseCsv(decodeText(buf));
+    const hi=raw.findIndex(r=>r.filter(v=>v).length>0);if(hi<0)throw new Error('내용이 없는 파일입니다');
+    const n=Math.max(...raw.slice(hi,hi+50).map(r=>r.length)),seen={},H=[];
+    for(let k=0;k<n;k++){let h=String(raw[hi][k]||'').trim()||'열'+(k+1);if(seen[h])h+='_'+(++seen[h]);else seen[h]=1;H.push(h)}
+    const rows=raw.slice(hi+1).map(r=>H.map((_,k)=>String(r[k]==null?'':r[k]).trim())).filter(r=>r.some(v=>v)).slice(0,20000);
+    if(!rows.length)throw new Error('제목 줄 아래에 데이터가 없습니다. 첫 줄은 열 이름(장소명, 주소 …)이어야 합니다');
+    const I={kind:'table',g:{name:file.name.replace(/\.[^.]+$/,'')},dbf:{fields:H,rows:[],enc:''},headers:H,rows,epsg:5186,nameF:'',addrF:'',latF:'',lngF:'',xF:'',yF:'',mode:'addr',geo:null,geoN:0};
+    I.nameF=guessField(H,NAME_RE)||H[0];I.addrF=guessField(H,ADDR_RE);
+    I.latF=guessField(H,LAT_RE);I.lngF=guessField(H,LNG_RE);I.xF=guessField(H,X_RE);I.yF=guessField(H,Y_RE);
+    if(I.latF&&I.lngF)I.mode='ll';else if(I.xF&&I.yF){I.mode='xy';const v=parseNum(rows[0][H.indexOf(I.xF)]);if(v>100&&v<200)I.mode='ll',I.latF=I.yF,I.lngF=I.xF}else I.mode='addr';
+    IMP=I;renderTbl()
+  }catch(e){IMP=null;body.innerHTML=`<p class="err">${esc(e.message||e)}</p>`;const g=$('#impGo');if(g)g.disabled=true}}
+function parseNum(v){if(v==null)return NaN;const n=parseFloat(String(v).replace(/[,\s]/g,''));return isFinite(n)?n:NaN}
+function impEpsg(I){return I.kind==='table'&&I.mode!=='xy'?4326:I.epsg}
+function buildTable(I){
+  const H=I.headers,ix=f=>H.indexOf(f),ni=ix(I.nameF),ai=ix(I.addrF),out=[];I.skipped=0;I.failed=[];
+  const li=ix(I.latF),oi=ix(I.lngF),xi=ix(I.xF),yi=ix(I.yF);
+  I.rows.forEach((r,ri)=>{
+    let lng,lat,x,y;
+    if(I.mode==='ll'){lat=parseNum(r[li]);lng=parseNum(r[oi]);if(lat>124&&lat<132&&lng>33&&lng<39){const t=lat;lat=lng;lng=t}x=lng;y=lat}
+    else if(I.mode==='xy'){x=parseNum(r[xi]);y=parseNum(r[yi]);if(isFinite(x)&&isFinite(y)){const q=toLngLat(x,y,I.epsg);lng=q[0];lat=q[1]}}
+    else{const g=I.geo&&I.geo[ri];if(g){lng=g[0];lat=g[1];x=lng;y=lat}}
+    if(!isFinite(lng)||!isFinite(lat)||Math.abs(lat)>90||Math.abs(lng)>180){I.skipped++;if(I.failed.length<12)I.failed.push((ni>=0&&r[ni])||(ai>=0&&r[ai])||'행 '+(ri+2));return}
+    const at={};H.forEach((h,k)=>at[h]=r[k]);
+    out.push({i:out.length,name:(ni>=0&&r[ni])||'지점 '+(out.length+1),addr:ai>=0?r[ai]:'',x,y,lng,lat,attrs:at})});
+  return out}
+function renderTbl(){
+  const I=IMP,body=$('#impBody');if(!I||I.kind!=='table'||!body)return;
+  const H=I.headers,feats=buildTable(I),f0=feats[0];
+  const opt=(sel,blank)=>(blank?'<option value="">(없음)</option>':'')+H.map(v=>`<option value="${esc(v)}" ${v===sel?'selected':''}>${esc(v)}</option>`).join('');
+  const sel=(id,label,v,blank)=>`<div class="field"><label for="${id}">${label}</label><select id="${id}">${opt(v,blank)}</select></div>`;
+  const outside=f0&&!(f0.lat>32.5&&f0.lat<39.5&&f0.lng>123.5&&f0.lng<132.5);
+  const seg=['ll|위도·경도 열','xy|X·Y 좌표 열','addr|주소로 찾기'].map(t=>{const [m,l]=t.split('|');return `<button data-act="tblMode" data-m="${m}" aria-pressed="${I.mode===m}">${l}</button>`}).join('');
+  let loc='';
+  if(I.mode==='ll')loc=sel('tbLat','위도 열',I.latF,true)+sel('tbLng','경도 열',I.lngF,true);
+  else if(I.mode==='xy')loc=sel('tbX','X(동서) 열',I.xF,true)+sel('tbY','Y(남북) 열',I.yF,true)+`<div class="field"><label for="impCrs">좌표계</label><select id="impCrs">${[5186,5185,5187,5188,5179,4326].map(k=>`<option value="${k}" ${k===I.epsg?'selected':''}>${CRS[k].label}</option>`).join('')}</select></div>`;
+  else{
+    const n=I.rows.filter(r=>r[H.indexOf(I.addrF)]).length;
+    loc=`<p class="muted" style="font-size:12.5px">주소 열의 주소를 브이월드 주소검색으로 좌표로 바꿉니다. 인터넷 연결과 브이월드 인증키가 필요하고, 한 번 찾으면 폰에 저장되어 이후에는 인터넷이 없어도 됩니다. 도로명주소를 먼저, 안 되면 지번주소로 찾습니다.</p>
+    ${S.vkey?'':'<p class="warn">인증키가 아직 없습니다. 아래 "지적도 인증키 설정"에서 먼저 넣어 주세요.</p>'}
+    <div class="geoBar"><i id="geoBar" style="width:${I.geo?Math.round(100*I.geoN/Math.max(1,n)):0}%"></i></div>
+    <p class="muted" id="geoMsg" style="min-height:20px">${I.geo?`${feats.length.toLocaleString()}곳 찾음 / 못 찾음 ${I.skipped.toLocaleString()}곳`:`주소 ${n.toLocaleString()}건`}</p>
+    <button class="btn pri" id="tblGeo" data-act="tblGeo" style="width:100%" ${S.vkey&&n?'':'disabled'}>${I.geo?'다시 찾기':'주소로 위치 찾기 시작'}</button>`}
+  body.innerHTML=`<p class="ok-t">${esc(I.g.name)} · ${I.rows.length.toLocaleString()}행 · 열 ${H.length}개</p>
+  <div class="field"><label>위치는 어떻게 정할까요</label><div class="seg">${seg}</div></div>
+  ${sel('tbName','장소명(지도에 글자로 표시)',I.nameF,true)}${sel('tbAddr','주소 열',I.addrF,true)}${loc}
+  ${f0?`<p class="mono muted" style="font-size:12px">첫 점 → 위도 ${f0.lat.toFixed(6)}, 경도 ${f0.lng.toFixed(6)}</p>`:''}
+  ${outside?'<p class="err">변환한 위치가 한국 범위를 벗어났습니다. 열 선택이나 좌표계를 확인하세요.</p>':''}
+  ${I.mode!=='addr'&&I.skipped?`<p class="warn">좌표를 읽지 못한 ${I.skipped.toLocaleString()}행은 제외됩니다${I.failed.length?': '+esc(I.failed.slice(0,5).join(', '))+(I.skipped>5?' …':''):''}</p>`:''}
+  ${I.mode==='addr'&&I.geo&&I.skipped?`<p class="warn">못 찾은 주소 ${I.skipped.toLocaleString()}곳은 제외됩니다: ${esc(I.failed.slice(0,8).join(', '))}${I.skipped>8?' …':''}</p>`:''}
+  <div class="pv-wrap"><table class="pv"><tr><th>번호</th><th>장소명</th><th>주소</th></tr>${feats.slice(0,3).map(f=>`<tr><td>${f.i+1}</td><td>${esc(f.name)}</td><td>${esc(f.addr)}</td></tr>`).join('')}</table></div>`;
+  const go=$('#impGo');go.disabled=!feats.length;go.textContent='불러오기';I.confirmWipe=false;
+  const bind=(id,k)=>{const e=$('#'+id);if(e)e.onchange=ev=>{I[k]=ev.target.value;if(k==='epsg')I.epsg=+ev.target.value;if(k==='addrF'){I.geo=null}renderTbl()}};
+  bind('tbName','nameF');bind('tbAddr','addrF');bind('tbLat','latF');bind('tbLng','lngF');bind('tbX','xF');bind('tbY','yF');bind('impCrs','epsg')}
+function jsonp(url,tmo=12000){return new Promise((res,rej)=>{
+  const cb='vw'+Math.random().toString(36).slice(2),sc=document.createElement('script');
+  const t=setTimeout(()=>{cl();rej(new Error('시간 초과'))},tmo);
+  function cl(){clearTimeout(t);delete window[cb];sc.remove()}
+  window[cb]=d=>{cl();res(d)};sc.onerror=()=>{cl();rej(new Error('네트워크 오류'))};
+  sc.src=url+'&callback='+cb;document.head.appendChild(sc)})}
+async function geocode1(addr){
+  const vs=[...new Set([addr,addr.replace(/\(.*?\)/g,'').replace(/\s+/g,' ').trim()])].filter(Boolean);
+  for(const a of vs)for(const type of ['road','parcel']){
+    const u='https://api.vworld.kr/req/address?service=address&request=getcoord&version=2.0&crs=epsg:4326&format=json&errorformat=json&refine=true&simple=false'
+      +'&type='+type+'&address='+encodeURIComponent(a)+'&key='+encodeURIComponent(S.vkey)+'&domain='+encodeURIComponent(location.hostname);
+    const d=await jsonp(u),r=d&&d.response;
+    if(r&&r.status==='OK'&&r.result&&r.result.point){const x=parseFloat(r.result.point.x),y=parseFloat(r.result.point.y);if(isFinite(x)&&isFinite(y))return [x,y]}
+    if(r&&r.status==='ERROR'){const m=(r.error&&(r.error.text||r.error.code))||'오류';if(/KEY|키|INCORRECT|인증|DOMAIN|도메인|INVALID/i.test(m))throw new Error('브이월드 인증 오류: '+m+' (키와 서비스 URL 등록을 확인하세요)')}}
+  return null}
+async function tblGeo(){
+  const I=IMP;if(!I||I.kind!=='table'||!S.vkey)return;
+  const ai=I.headers.indexOf(I.addrF);if(ai<0){toast('주소 열을 먼저 고르세요');return}
+  I.stop=false;I.geo=new Array(I.rows.length).fill(null);I.geoN=0;
+  const idx=I.rows.map((r,i)=>r[ai]?i:-1).filter(i=>i>=0),total=idx.length;let next=0,done=0,fatal=null;
+  const btn=$('#tblGeo');btn.textContent='중지';btn.dataset.act='tblGeoStop';
+  const upd=()=>{const b=$('#geoBar'),m=$('#geoMsg');if(b)b.style.width=Math.round(100*done/total)+'%';if(m)m.textContent=`찾는 중 ${done.toLocaleString()} / ${total.toLocaleString()}`};
+  const worker=async()=>{while(!I.stop&&!fatal){const k=next++;if(k>=total)return;const i=idx[k];
+    try{const g=await geocode1(I.rows[i][ai]);if(g){I.geo[i]=g;I.geoN++}}catch(e){if(/인증|네트워크|시간/.test(e.message)){if(/인증/.test(e.message)||++I._neterr>3)fatal=e;I._neterr=(I._neterr||0)+1}}
+    done++;if(done%5===0)upd()}};
+  I._neterr=0;
+  await Promise.all([worker(),worker(),worker(),worker()]);
+  if(IMP!==I)return;
+  if(fatal)toast(fatal.message,5000);else if(I.stop)toast('중지했습니다. 찾은 곳만 불러올 수 있습니다');
+  else if(!I.geoN)toast('찾은 주소가 없습니다. 인증키·인터넷 연결·주소 열을 확인하세요',5000);
+  renderTbl()}
+function xlsTemplate(){
+  const t='﻿장소명,주소,위도,경도,비고\r\n"○○마을회관","경기도 고양시 덕양구 주교동 600",,,\r\n"△△경로당","경기도 고양시 일산동구 중앙로 1286",37.6584,126.7699,"주소만 있으면 위도·경도는 비워 두세요"\r\n';
+  saveBlob('조사점_양식.csv',new Blob([t],{type:'text/csv'}));toast('양식 파일을 저장했습니다')}
+$('#xlsIn').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)onXlsPicked(f)});
+
 
 /* ================= 내보내기 (ZIP) ================= */
 let dlCap;
@@ -817,6 +984,29 @@ function convertLayer(pr,rows,epsg){
     if(bad)continue;
     fb[4*i]=mnx;fb[4*i+1]=mny;fb[4*i+2]=mxx;fb[4*i+3]=mxy;alive[i]=1}
   return {xy,fb,alive}}
+
+const LPC=new Map();
+function labelPos(L,i){
+  let k=L.id+':'+i,v=LPC.get(k);if(v)return v;
+  const a=L.ps[L.fp[i]],b=L.ps[L.fp[i]+1];
+  if(L.kind==='poly'){let sa=0,cx=0,cy=0;const ox=L.xy[2*a],oy=L.xy[2*a+1];
+    for(let q=a;q<b-1;q++){const x0=L.xy[2*q]-ox,y0=L.xy[2*q+1]-oy,x1=L.xy[2*q+2]-ox,y1=L.xy[2*q+3]-oy,cr=x0*y1-x1*y0;sa+=cr;cx+=(x0+x1)*cr;cy+=(y0+y1)*cr}
+    v=Math.abs(sa)>1e-18?[ox+cx/(3*sa),oy+cy/(3*sa)]:[L.xy[2*a],L.xy[2*a+1]]}
+  else{const m=a+((b-a)>>1);v=[L.xy[2*m],L.xy[2*m+1]]}
+  if(LPC.size>60000)LPC.clear();LPC.set(k,v);return v}
+function drawLabels(c,L,vis,z){
+  const li=L.labelField;if(li==null||li<0||!L.attrs||M.z<16)return;
+  c.font='600 11.5px '+(M.col.font||'sans-serif');c.textAlign='center';c.textBaseline='middle';c.lineWidth=3;c.lineJoin='round';c.strokeStyle=M.col.surf;c.fillStyle=M.col.ink;
+  const used=new Set();let n=0;
+  for(const i of vis){
+    if(n>=700)break;const row=L.attrs[i];if(!row)continue;const txt=String(row[li]==null?'':row[li]).trim();if(!txt)continue;
+    if(L.kind==='poly'){const b=4*i,pw=(L.fbbox[b+2]-L.fbbox[b])*z,ph=(L.fbbox[b+3]-L.fbbox[b+1])*z;if(pw<txt.length*6.4+4||ph<13)continue}
+    const p=labelPos(L,i),x=(p[0]-M.cx)*z+M.w/2,y=(p[1]-M.cy)*z+M.h/2;
+    if(x<-30||y<-10||x>M.w+30||y>M.h+10)continue;
+    const key=Math.round(x/44)+','+Math.round(y/15);if(used.has(key))continue;used.add(key);
+    c.strokeText(txt,x,y);c.fillText(txt,x,y);n++}
+  c.textAlign='left'}
+function guessLabel(fields,poly){let k=fields.findIndex(f=>/^jibun$|지번/i.test(f));if(k<0&&!poly)k=fields.findIndex(f=>/도로명|명칭|^name$|^rn$/i.test(f));return k}
 function drawLayers(c){
   if(!S.layers.length)return;
   const w=M.w,h=M.h,z=SC(),minx=M.cx-w/2/z,maxx=M.cx+w/2/z,miny=M.cy-h/2/z,maxy=M.cy+h/2/z;
@@ -833,6 +1023,7 @@ function drawLayers(c){
           if(k<b-1&&Math.abs(x-lx)+Math.abs(y-ly)<1.5)continue;c.lineTo(x,y);lx=x;ly=y}}}};
     if(vis.length<8000){c.beginPath();trace(vis);c.globalAlpha=.75;c.lineWidth=4.5;c.strokeStyle=M.col.surf;c.stroke();c.globalAlpha=1}
     c.beginPath();trace(vis);c.lineWidth=2.2;c.strokeStyle=L.color;c.stroke();
+    drawLabels(c,L,vis,z);
     if(S.pick&&S.pick.lid===L.id&&L.alive[S.pick.fi]){c.beginPath();trace([S.pick.fi]);c.lineWidth=6;c.strokeStyle=M.col.acc;c.stroke();c.lineWidth=2.4;c.strokeStyle=M.col.surf;c.stroke()}}
   if(skipped){const t='\''+skipped+'\' 레이어는 더 확대하면 보입니다';c.font='700 12px '+(M.col.font||'sans-serif');c.textAlign='center';c.textBaseline='middle';c.lineWidth=3.5;c.strokeStyle=M.col.surf;c.strokeText(t,w/2-24,46);c.fillStyle=M.col.ink;c.fillText(t,w/2-24,46);c.textAlign='left'}}
 function pickLine(px,py){
@@ -870,7 +1061,7 @@ function openLayers(){
   renderLayList()}
 function renderLayList(){
   const ul=$('#layList');if(!ul)return;
-  ul.innerHTML=S.layers.length?S.layers.map(L=>`<li><label><input type="checkbox" data-lay="${L.id}" ${L.visible?'checked':''}><span>${esc(L.name)} <small>${L.kind==='line'?'선':'면'} ${L.nF.toLocaleString()}개</small></span></label><input type="color" data-laycol="${L.id}" value="${L.color}" aria-label="색상"><button class="btn sm" data-act="layZoom" data-id="${L.id}">이동</button><button class="btn sm danger" data-act="layDel" data-id="${L.id}">삭제</button></li>`).join(''):'<li class="muted" style="min-height:40px">추가한 레이어가 없습니다.</li>'}
+  ul.innerHTML=S.layers.length?S.layers.map(L=>`<li><label><input type="checkbox" data-lay="${L.id}" ${L.visible?'checked':''}><span>${esc(L.name)} <small>${L.kind==='line'?'선':'면'} ${L.nF.toLocaleString()}개</small></span></label><input type="color" data-laycol="${L.id}" value="${L.color}" aria-label="색상"><button class="btn sm" data-act="layZoom" data-id="${L.id}">이동</button><button class="btn sm danger" data-act="layDel" data-id="${L.id}">삭제</button>${L.attrs&&L.fields.length?`<div class="lablane"><label for="lab-${L.id}">지도에 글자 표시</label><select id="lab-${L.id}" data-laylab="${L.id}"><option value="-1" ${(L.labelField==null||L.labelField<0)?'selected':''}>표시 안 함</option>${L.fields.map((f,k)=>`<option value="${k}" ${L.labelField===k?'selected':''}>${esc(f)}</option>`).join('')}</select></div>`:''}</li>`).join(''):'<li class="muted" style="min-height:40px">추가한 레이어가 없습니다.</li>'}
 async function onLayerPicked(files){
   const body=$('#layBody');if(!body)return;body.innerHTML='<p class="muted">읽는 중…</p>';$('#layGo').hidden=true;
   await new Promise(r=>setTimeout(r,30));
@@ -879,7 +1070,7 @@ async function onLayerPicked(files){
     LAY={g,pr,enc:'auto',epsg:guessCrs(g.prj),name:g.name,color:LCOL[S.layers.length%LCOL.length],noPrj:!g.prj};
     layReparse();renderLayAdd()
   }catch(e){LAY=null;body.innerHTML=`<p class="err">${esc(e.message||e)}</p>`}}
-function layReparse(){const I=LAY;I.dbf=I.g.dbf?parseDbf(I.g.dbf,I.enc,encFromCpg(I.g.cpg)):{fields:[],rows:[],enc:''}}
+function layReparse(){const I=LAY;I.labelIdx=null;I.dbf=I.g.dbf?parseDbf(I.g.dbf,I.enc,encFromCpg(I.g.cpg)):{fields:[],rows:[],enc:''}}
 function renderLayAdd(){
   const I=LAY,body=$('#layBody');if(!I||!body)return;
   const c=CRS[I.epsg];let fx=null;
@@ -905,7 +1096,7 @@ async function layGo(btn){
     let alive=0;for(let i=0;i<I.pr.nF;i++)alive+=cv_.alive[i];
     if(!alive)throw new Error('표시할 수 있는 도형이 없습니다. 좌표계를 확인하세요.');
     const L={id:uid(),name:(I.name||I.g.name).trim()||I.g.name,kind:I.pr.type%10===3?'line':'poly',epsg:I.epsg,color:I.color,visible:true,
-      fields,attrs:rows?rows.map(r=>r?fields.map(f=>r[f]):null):null,nF:I.pr.nF,nPts:I.pr.nPts,fp:I.pr.fp,ps:I.pr.ps,xy:cv_.xy,fbbox:cv_.fb,alive:cv_.alive,added:Date.now()};
+      fields,labelField:rows?guessLabel(fields,I.pr.type%10===5):-1,attrs:rows?rows.map(r=>r?fields.map(f=>r[f]):null):null,nF:I.pr.nF,nPts:I.pr.nPts,fp:I.pr.fp,ps:I.pr.ps,xy:cv_.xy,fbbox:cv_.fb,alive:cv_.alive,added:Date.now()};
     S.layers.push(L);await persist(()=>idb.put('layers',L));
     LAY=null;$('#layBody').innerHTML='';btn.hidden=true;renderLayList();requestDraw();
     toast(`${L.name} 레이어를 추가했습니다`,1500);
@@ -919,7 +1110,9 @@ function layerBox(L){let a=9,b=-9,c=9,d=-9;const fb=L.fbbox;for(let i=0;i<L.nF;i
 $('#layIn').addEventListener('change',e=>{const fs=[...e.target.files];e.target.value='';if(fs.length)onLayerPicked(fs)});
 document.addEventListener('change',e=>{
   const t=e.target;
+  if(t.id==='ls'){S.ls=t.value;try{localStorage.setItem('fn_ls',S.ls)}catch(x){}renderList()}
   if(t.dataset&&t.dataset.lay){const L=S.layers.find(l=>l.id===t.dataset.lay);if(L){L.visible=t.checked;persist(()=>idb.put('layers',L));if(!L.visible&&S.pick&&S.pick.lid===L.id)hideInfo();requestDraw()}}
+  if(t.dataset&&t.dataset.laylab){const L=S.layers.find(l=>l.id===t.dataset.laylab);if(L){L.labelField=+t.value;persist(()=>idb.put('layers',L));requestDraw()}}
   if(t.dataset&&t.dataset.laycol){const L=S.layers.find(l=>l.id===t.dataset.laycol);if(L){L.color=t.value;persist(()=>idb.put('layers',L));requestDraw()}}});
 
 /* ================= 연속지적도 (브이월드 WMS) ================= */
@@ -1052,7 +1245,13 @@ document.addEventListener('click',async e=>{
     case 'dSave':dSave();break;
     case 'close':closeModal();break;
     case 'openImport':openImport();break;
+    case 'lfilt':S.lf=b.dataset.v;try{localStorage.setItem('fn_lf',S.lf)}catch(x){}renderList();break;
     case 'pickShp':$('#shpIn').click();break;
+    case 'pickXls':$('#xlsIn').click();break;
+    case 'xlsTpl':xlsTemplate();break;
+    case 'tblMode':if(IMP&&IMP.kind==='table'){IMP.mode=b.dataset.m;renderTbl()}break;
+    case 'tblGeo':tblGeo();break;
+    case 'tblGeoStop':if(IMP)IMP.stop=true;break;
     case 'impGo':impGo(b);break;
     case 'openExport':openExport();break;
     case 'expGo':expGo();break;
@@ -1063,7 +1262,7 @@ $('#modal').addEventListener('click',e=>{if(e.target.id==='modal'&&!DR&&!VW)clos
 /* ================= 시작 ================= */
 async function boot(){
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
-  try{S.vkey=localStorage.getItem('fn_vkey')||''}catch(e){}
+  try{S.vkey=localStorage.getItem('fn_vkey')||'';S.lf=localStorage.getItem('fn_lf')||'all';S.ls=localStorage.getItem('fn_ls')||'auto'}catch(e){}
   readColors();
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change',readColors);
   new MutationObserver(readColors).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
