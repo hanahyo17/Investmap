@@ -208,6 +208,7 @@ textarea#memo{width:100%;min-height:96px;resize:vertical;border:1px solid var(--
         <button data-act="locate" aria-label="내 위치">내 위치</button>
         <button data-act="layers" id="btnLay" aria-label="참고 레이어">레이어</button>
         <button data-act="cad" id="btnCad" aria-pressed="false" aria-label="연속지적도 켜기/끄기">지적</button>
+        <button data-act="lbl" id="btnLbl" aria-pressed="true" aria-label="지번 라벨 켜기/끄기">지번</button>
         <button data-act="basemap" id="btnBase" aria-label="배경지도 바꾸기">위성</button>
       </div>
       <div id="emptyMap" hidden><div class="card"><b>이 업무에는 조사점이 없습니다</b><p>조사할 장소가 담긴 점 shp를 불러오세요.</p><button class="btn pri" data-act="openImport">조사점 불러오기</button></div></div>
@@ -384,7 +385,7 @@ async function persist(fn){
   try{await fn()}catch(e){S.volatile=true;$('#vol').hidden=false;toast('저장 공간을 쓸 수 없습니다. 지금 ZIP으로 내보내 주세요',4200)}}
 
 /* ================= 상태 ================= */
-const S={layer:null,recs:new Map(),media:new Map(),urls:new Map(),sel:null,tab:'map',loc:null,watch:0,base:'osm',volatile:false,q:'',vkey:'',cad:false,layers:[],pick:null,projs:[],cur:null};
+const S={layer:null,recs:new Map(),media:new Map(),urls:new Map(),sel:null,tab:'map',loc:null,watch:0,base:'osm',volatile:false,q:'',vkey:'',cad:false,lbl:true,layers:[],pick:null,projs:[],cur:null};
 function prep(layer){layer.features.forEach(f=>{f.wx=(f.lng+180)/360;const s=Math.sin(f.lat*Math.PI/180);f.wy=0.5-Math.log((1+s)/(1-s))/(4*Math.PI)});return layer}
 function featureOf(i){return S.layer&&S.layer.features.find(f=>f.i===i)}
 const mediaOf=(pid,kind)=>(S.media.get(pid)||[]).filter(m=>!kind||m.kind===kind).sort((a,b)=>a.ts-b.ts);
@@ -424,6 +425,14 @@ function cadUrl(z,x,y,v){
    +'&BBOX='+[f(x),g(y+1),f(x+1),g(y)].map(q=>q.toFixed(4)).join(',')+'&WIDTH=256&HEIGHT=256&FORMAT=image/png&TRANSPARENT=true&BGCOLOR=0xFFFFFF&EXCEPTIONS=text/xml'
    +'&KEY='+encodeURIComponent(S.vkey)+'&DOMAIN='+encodeURIComponent(location.hostname)}
 BASES.cad={max:19,url:(z,x,y)=>cadUrl(z,x,y)};
+/* 지번(본번·부번) 글자만 따로 받는 타일. 끄면 요청도 하지 않는다 */
+function cadLblUrl(z,x,y){
+  const v=CADV[cadVar],n=Math.pow(2,z),W=40075016.6856,f=i=>(i/n-.5)*W,g=j=>(.5-j/n)*W;
+  return 'https://api.vworld.kr/req/wms?SERVICE=WMS&REQUEST=GetMap&VERSION=1.3.0&LAYERS=lp_pa_cbnd_bonbun,lp_pa_cbnd_bubun'
+   +'&STYLES=lp_pa_cbnd_bonbun,lp_pa_cbnd_bubun&CRS='+v.crs
+   +'&BBOX='+[f(x),g(y+1),f(x+1),g(y)].map(q=>q.toFixed(4)).join(',')+'&WIDTH=256&HEIGHT=256&FORMAT=image/png&TRANSPARENT=true&BGCOLOR=0xFFFFFF&EXCEPTIONS=text/xml'
+   +'&KEY='+encodeURIComponent(S.vkey)+'&DOMAIN='+encodeURIComponent(location.hostname)}
+BASES.cadl={max:19,url:(z,x,y)=>cadLblUrl(z,x,y)};
 const SC=()=>256*Math.pow(2,M.z);
 const sx=wx=>(wx-M.cx)*SC()+M.w/2, sy=wy=>(wy-M.cy)*SC()+M.h/2;
 function readColors(){M.col={ok:cssv('--ok'),mark:cssv('--mark'),acc:cssv('--accent'),surf:cssv('--surface'),ink:cssv('--ink'),bg:cssv('--canvas'),gps:cssv('--gps'),font:cssv('--font')};requestDraw()}
@@ -435,9 +444,9 @@ function getTile(b,z,x,y){
   const k=b+'/'+z+'/'+x+'/'+y;let t=M.tiles.get(k);
   if(t)return t;
   t={img:new Image(),ok:false,bad:false};
-  const cad=b==='cad';
-  t.img.onload=()=>{t.ok=true;if(cad){M.cOk++;$('#cadNote').hidden=true}else{M.oks++;$('#tileNote').hidden=true}requestDraw()};
-  t.img.onerror=()=>{t.bad=true;if(cad){M.cErr++;if(M.cOk===0&&M.cErr>=4){if(cadVar<CADV.length-1){cadVar++;resetCad();requestDraw()}else $('#cadNote').hidden=false}}else{M.errs++;if(M.oks===0&&M.errs>=4)$('#tileNote').hidden=false}};
+  const cad=b==='cad',lbt=b==='cadl';
+  t.img.onload=()=>{t.ok=true;if(lbt){M.lOk=(M.lOk||0)+1}else if(cad){M.cOk++;$('#cadNote').hidden=true}else{M.oks++;$('#tileNote').hidden=true}requestDraw()};
+  t.img.onerror=()=>{t.bad=true;if(lbt){M.lErr=(M.lErr||0)+1;if(!M.lOk&&M.lErr===6&&!M.lWarn){M.lWarn=1;toast('지번 글자를 받지 못했습니다. 지적 경계선은 그대로 보입니다',4500)}}else if(cad){M.cErr++;if(M.cOk===0&&M.cErr>=4){if(cadVar<CADV.length-1){cadVar++;resetCad();requestDraw()}else $('#cadNote').hidden=false}}else{M.errs++;if(M.oks===0&&M.errs>=4)$('#tileNote').hidden=false}};
   t.img.src=BASES[b].url(z,x,y);
   M.tiles.set(k,t);
   if(M.tiles.size>500){const it=M.tiles.keys();for(let i=0;i<100;i++)M.tiles.delete(it.next().value)}
@@ -460,7 +469,11 @@ function draw(){
     if(S.cad&&S.vkey&&tz>=14){
       for(let ty=y0;ty<=y1;ty++)for(let tx=x0;tx<=x1;tx++){
         const t=getTile('cad',tz,((tx%n)+n)%n,ty);
-        if(t.ok)c.drawImage(t.img,sx(tx/n),sy(ty/n),ts+.6,ts+.6)}}}
+        if(t.ok)c.drawImage(t.img,sx(tx/n),sy(ty/n),ts+.6,ts+.6)}
+      if(S.lbl&&cadVar<2&&tz>=16){
+        for(let ty=y0;ty<=y1;ty++)for(let tx=x0;tx<=x1;tx++){
+          const t=getTile('cadl',tz,((tx%n)+n)%n,ty);
+          if(t.ok)c.drawImage(t.img,sx(tx/n),sy(ty/n),ts+.6,ts+.6)}}}}
   drawLayers(c);
   const L=S.layer;
   if(L){
@@ -1155,7 +1168,7 @@ function labelPos(L,i){
   else{const m=a+((b-a)>>1);v=[L.xy[2*m],L.xy[2*m+1]]}
   if(LPC.size>60000)LPC.clear();LPC.set(k,v);return v}
 function drawLabels(c,L,vis,z){
-  const li=L.labelField;if(li==null||li<0||!L.attrs||M.z<16)return;
+  const li=L.labelField;if(!S.lbl||li==null||li<0||!L.attrs||M.z<16)return;
   c.font='600 11.5px '+(M.col.font||'sans-serif');c.textAlign='center';c.textBaseline='middle';c.lineWidth=3;c.lineJoin='round';c.strokeStyle=M.col.surf;c.fillStyle=M.col.ink;
   const used=new Set();let n=0;
   for(const i of vis){
@@ -1276,7 +1289,8 @@ document.addEventListener('change',e=>{
   if(t.dataset&&t.dataset.laycol){const L=S.layers.find(l=>l.id===t.dataset.laycol);if(L){L.color=t.value;persist(()=>idb.put('layers',L));requestDraw()}}});
 
 /* ================= 연속지적도 (브이월드 WMS) ================= */
-function resetCad(full){if(full)cadVar=0;[...M.tiles.keys()].forEach(k=>{if(k.startsWith('cad/'))M.tiles.delete(k)});M.cOk=0;M.cErr=0;$('#cadNote').hidden=true}
+function resetCad(full){if(full)cadVar=0;[...M.tiles.keys()].forEach(k=>{if(k.startsWith('cad/')||k.startsWith('cadl/'))M.tiles.delete(k)});M.lOk=0;M.lErr=0;M.lWarn=0;M.cOk=0;M.cErr=0;$('#cadNote').hidden=true}
+function syncLbl(){$('#btnLbl').setAttribute('aria-pressed',String(!!S.lbl));requestDraw()}
 function syncCad(){$('#btnCad').setAttribute('aria-pressed',String(!!(S.cad&&S.vkey)));if(!S.cad)$('#cadNote').hidden=true;requestDraw()}
 
 async function cadTest(){
@@ -1401,6 +1415,7 @@ document.addEventListener('click',async e=>{
     case 'layDel':{if(b.dataset.armed!=='1'){b.dataset.armed='1';b.textContent='삭제 확인';setTimeout(()=>{if(b.isConnected){b.dataset.armed='';b.textContent='삭제'}},3500);break}
       const id=b.dataset.id;S.layers=S.layers.filter(l=>l.id!==id);if(S.pick&&S.pick.lid===id)hideInfo();persist(()=>idb.del('layers',id));renderLayList();requestDraw();break}
     case 'infoClose':hideInfo();requestDraw();break;
+    case 'lbl':S.lbl=!S.lbl;try{localStorage.setItem('fn_lbl',S.lbl?'1':'0')}catch(err){}syncLbl();toast(S.lbl?'지번 라벨을 켰습니다. 지도를 더 확대하면 글자가 보입니다':'지번 라벨을 껐습니다');break;
     case 'cad':if(!S.vkey){openKey();break}S.cad=!S.cad;syncCad();toast(S.cad?'지적도를 켰습니다. 지도를 확대하면 필지 경계가 보입니다':'지적도를 껐습니다');break;
     case 'openKey':openKey();break;
     case 'keySave':{const v=($('#keyIn').value||'').trim();if(!v){toast('인증키를 입력하세요');break}
@@ -1444,7 +1459,8 @@ $('#modal').addEventListener('click',e=>{if(e.target.id==='modal'&&!DR&&!VW)clos
 /* ================= 시작 ================= */
 async function boot(){
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
-  try{S.vkey=localStorage.getItem('fn_vkey')||'';S.lf=localStorage.getItem('fn_lf')||'all';S.ls=localStorage.getItem('fn_ls')||'auto'}catch(e){}
+  try{S.vkey=localStorage.getItem('fn_vkey')||'';S.lf=localStorage.getItem('fn_lf')||'all';S.ls=localStorage.getItem('fn_ls')||'auto';S.lbl=localStorage.getItem('fn_lbl')!=='0'}catch(e){}
+  syncLbl();
   readColors();
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change',readColors);
   new MutationObserver(readColors).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
