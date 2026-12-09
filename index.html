@@ -99,6 +99,20 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent}
 .attrs table{width:100%;border-collapse:collapse;font-size:13.5px;margin:0 0 6px}
 .attrs td{padding:6px 12px;border-top:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
 .attrs td:first-child{width:36%;color:var(--muted);font-weight:600}
+.attrs tr.chg td:first-child::after{content:" ●";color:var(--accent);font-size:11px}
+.attrs .was{display:block;margin-top:2px;font-size:12px;color:var(--muted);text-decoration:line-through;overflow-wrap:anywhere}
+.attrs .nb{font-weight:600;color:var(--accent);font-size:12px;margin-left:6px}
+.attrs .aed{display:flex;gap:6px;align-items:flex-start}
+.attrs .aed input,.attrs .aed textarea{flex:1;min-width:0;min-height:40px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);padding:6px 8px;font:inherit;font-size:16px;line-height:1.4}
+.attrs .aed textarea{resize:vertical;min-height:64px}
+.attrs .aed input.chg,.attrs .aed textarea.chg{border-color:var(--accent);background:var(--accent-soft)}
+.attrs .aed button{flex:none;min-width:40px;min-height:40px;border:1px solid var(--line);background:var(--surface);color:var(--muted);border-radius:8px;font-size:16px}
+.attrs table.ed td{display:block;width:auto}
+.attrs table.ed td:first-child{width:auto;padding-bottom:0;border-top:1px solid var(--line)}
+.attrs table.ed td:last-child{border-top:0;padding-top:4px}
+.attr-act{display:flex;gap:8px;padding:6px 12px 12px;flex-wrap:wrap}
+.attr-act .btn{flex:1}
+.attr-hint{margin:0;padding:0 12px 8px;font-size:12.5px;color:var(--muted)}
 .sh-body section{margin-top:18px}
 .sh-body h3{margin:0 0 8px;font-size:14px;display:flex;gap:8px;align-items:baseline}
 .sh-body h3 .cnt{font:500 12px var(--mono);color:var(--muted)}
@@ -385,12 +399,17 @@ async function persist(fn){
   try{await fn()}catch(e){S.volatile=true;$('#vol').hidden=false;toast('저장 공간을 쓸 수 없습니다. 지금 ZIP으로 내보내 주세요',4200)}}
 
 /* ================= 상태 ================= */
-const S={layer:null,recs:new Map(),media:new Map(),urls:new Map(),sel:null,tab:'map',loc:null,watch:0,base:'osm',volatile:false,q:'',vkey:'',cad:false,lbl:true,layers:[],pick:null,projs:[],cur:null};
+const S={layer:null,recs:new Map(),media:new Map(),urls:new Map(),sel:null,tab:'map',loc:null,watch:0,base:'osm',volatile:false,q:'',vkey:'',cad:false,lbl:true,layers:[],pick:null,projs:[],cur:null,ae:null};
 function prep(layer){layer.features.forEach(f=>{f.wx=(f.lng+180)/360;const s=Math.sin(f.lat*Math.PI/180);f.wy=0.5-Math.log((1+s)/(1-s))/(4*Math.PI)});return layer}
 function featureOf(i){return S.layer&&S.layer.features.find(f=>f.i===i)}
 const mediaOf=(pid,kind)=>(S.media.get(pid)||[]).filter(m=>!kind||m.kind===kind).sort((a,b)=>a.ts-b.ts);
 const memoOf=pid=>(S.recs.get(pid)||{}).memo||'';
-const hasData=pid=>mediaOf(pid).length>0||memoOf(pid).trim()!=='';
+/* 속성 수정: 원본(f.attrs)은 그대로 두고, 수정한 값만 기록(rec2.edits)에 겹쳐서 저장한다 */
+const hasOwn=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
+const editsOf=pid=>(S.recs.get(pid)||{}).edits||{};
+const origOf=(f,k)=>{const v=(f.attrs||{})[k];return v==null?'':String(v).trim()};
+const valOf=(f,k)=>{const e=editsOf(f.i);return hasOwn(e,k)?e[k]:origOf(f,k)};
+const hasData=pid=>mediaOf(pid).length>0||memoOf(pid).trim()!==''||Object.keys(editsOf(pid)).length>0;
 const urlOf=m=>{let u=S.urls.get(m.id);if(!u){u=URL.createObjectURL(m.blob);S.urls.set(m.id,u)}return u};
 
 function sampleLayer(){
@@ -664,10 +683,57 @@ function navLinks(f){
     naver:`nmap://route/car?dlat=${la}&dlng=${lo}&dname=${n}&appname=kr.fieldnote.web`,
     naverWeb:`https://map.naver.com/p/search/${encodeURIComponent(f.addr||f.name)}`}}
 const ICON_PLUS='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
+function attrKeys(f){
+  const L=S.layer,ks=(L&&L.fields&&L.fields.length)?[...L.fields]:[];
+  Object.keys(f.attrs||{}).forEach(k=>{if(!ks.includes(k))ks.push(k)});return ks}
 function attrBox(f){
-  const at=f.attrs||{},rows=Object.keys(at).filter(k=>at[k]!==''&&at[k]!=null&&String(at[k]).trim()!=='');
-  if(!rows.length)return '';let open=true;try{open=localStorage.getItem('fn_ao')!=='0'}catch(e){}
-  return `<details class="attrs" id="attrBox" ${open?'open':''}><summary>원본 속성 (${rows.length})</summary><table>${rows.map(k=>`<tr><td>${esc(k)}</td><td>${esc(String(at[k]))}</td></tr>`).join('')}</table></details>`}
+  const keys=attrKeys(f);if(!keys.length)return '';
+  let open=true;try{open=localStorage.getItem('fn_ao')!=='0'}catch(e){}
+  const ed=S.ae&&S.ae.i===f.i,e=editsOf(f.i),nChg=Object.keys(e).length;
+  let body,acts;
+  if(ed){
+    S.ae.keys=keys;
+    body=`<p class="attr-hint">값을 고친 뒤 [저장]을 누르세요. 고친 칸은 색이 바뀌고, ↺ 버튼으로 원래 값으로 되돌릴 수 있습니다.</p><table class="ed">${keys.map((k,n)=>{
+      const v=valOf(f,k),long=v.length>38||/\n/.test(v),c=v!==origOf(f,k)?' chg':'',
+        inp=long?`<textarea data-ki="${n}" class="${c}" rows="3" autocomplete="off">${esc(v)}</textarea>`:`<input type="text" data-ki="${n}" class="${c}" value="${esc(v)}" autocomplete="off" enterkeyhint="done">`;
+      return `<tr><td>${esc(k)}</td><td><div class="aed">${inp}<button type="button" data-act="attrRevert" data-kr="${n}" aria-label="${esc(k)} 원래 값으로" title="원래 값으로">↺</button></div></td></tr>`}).join('')}</table>`;
+    acts=`<div class="attr-act"><button class="btn" data-act="attrCancel">취소</button><button class="btn ok" data-act="attrSave">저장</button></div>`}
+  else{
+    const rows=keys.filter(k=>valOf(f,k)!==''||hasOwn(e,k));
+    body=`<table>${rows.map(k=>{const ch=hasOwn(e,k),v=valOf(f,k);
+      return `<tr class="${ch?'chg':''}"><td>${esc(k)}</td><td>${v===''?'<span class="was" style="text-decoration:none">(비어 있음)</span>':esc(v)}${ch?`<span class="was">원래: ${origOf(f,k)===''?'(비어 있음)':esc(origOf(f,k))}</span>`:''}</td></tr>`}).join('')}</table>`;
+    acts=`<div class="attr-act"><button class="btn sm" data-act="attrEdit">속성 편집</button></div>`}
+  const cnt=ed?keys.length:keys.filter(k=>valOf(f,k)!==''||hasOwn(e,k)).length;
+  return `<details class="attrs" id="attrBox" ${open?'open':''}><summary>원본 속성 (${cnt})${nChg?`<span class="nb">수정 ${nChg}</span>`:''}</summary>${body}${acts}</details>`}
+function renderAttrBox(){
+  const f=featureOf(S.sel),el=$('#attrBox');if(!f||!el)return;
+  const t=document.createElement('div');t.innerHTML=attrBox(f);const n=t.firstElementChild;if(n)el.replaceWith(n)}
+/* 속성 편집 시작·저장·취소 */
+function attrEditStart(){const f=featureOf(S.sel);if(!f)return;S.ae={i:f.i,keys:attrKeys(f)};renderAttrBox();
+  const first=document.querySelector('#attrBox [data-ki]');if(first)first.focus()}
+function attrEditCancel(){S.ae=null;renderAttrBox()}
+function commitAttrEdit(){
+  const A=S.ae;if(!A)return false;S.ae=null;
+  const f=featureOf(A.i),box=$('#attrBox');if(!f||!box){return false}
+  const e=Object.assign({},editsOf(f.i)),touched=[];let n=0;
+  box.querySelectorAll('[data-ki]').forEach(inp=>{
+    const k=A.keys[+inp.dataset.ki];if(k==null)return;
+    const orig=origOf(f,k),v=inp.value.trim(),cur=hasOwn(e,k)?e[k]:orig;
+    if(v===cur)return;
+    if(v===orig)delete e[k];else e[k]=v;n++;touched.push(k)});
+  if(!n){if(S.sel===f.i)renderAttrBox();return false}
+  const old=S.recs.get(f.i)||{},r=Object.assign({},old,{key:S.cur+':'+f.i,proj:S.cur,pid:f.i,memo:old.memo||'',edits:e,editedAt:Date.now()});
+  if(!Object.keys(e).length){delete r.edits;delete r.editedAt}
+  S.recs.set(f.i,r);persist(()=>idb.put('rec2',r));touchProj();
+  const oldName=f.name,oldAddr=f.addr;syncNameAddr(f,touched);
+  refreshAll();
+  if(S.sel===f.i){if(f.name!==oldName||f.addr!==oldAddr)renderSheet();else renderAttrBox()}
+  toast(`속성 ${n}건을 저장했습니다`);return true}
+/* 이름·주소로 쓰는 필드를 고쳤으면 목록·길찾기에 쓰는 값도 맞춘다 */
+function syncNameAddr(f,keys){
+  const L=S.layer;if(!L)return;const all=!keys;
+  if(L.nameField&&(all||keys.includes(L.nameField)))f.name=valOf(f,L.nameField)||('지점 '+(f.i+1));
+  if(L.addrField&&(all||keys.includes(L.addrField)))f.addr=valOf(f,L.addrField)||''}
 document.addEventListener('toggle',e=>{if(e.target&&e.target.id==='attrBox'){try{localStorage.setItem('fn_ao',e.target.open?'1':'0')}catch(x){}}},true);
 function renderSheet(){
   const sh=$('#sheet'),f=featureOf(S.sel);
@@ -698,19 +764,23 @@ function renderMedia(){
   $('#cPh').textContent=ph.length||'';$('#cDr').textContent=dr.length||''}
 function select(i,center){
   hideInfo();
-  if(S.sel!=null&&S.sel!==i)saveMemoNow();
+  if(S.sel!=null&&S.sel!==i)saveMemoNow();else commitAttrEdit();
   S.sel=i;renderSheet();$('#sheet').scrollTop=0;
   const f=featureOf(i);if(f&&center)requestAnimationFrame(()=>centerOn(f,16));requestDraw()}
 function deselect(){saveMemoNow();S.sel=null;$('#sheet').hidden=true;hideInfo();requestDraw()}
 let memoT=0;
-function saveMemoNow(){
+function saveMemoOnly(){
   clearTimeout(memoT);const i=S.sel,ta=$('#memo');if(i==null||!ta)return;
-  const r={key:S.cur+':'+i,proj:S.cur,pid:i,memo:ta.value,updated:Date.now()};
   if(!ta.value.trim()&&!S.recs.has(i))return;
+  const r=Object.assign({},S.recs.get(i)||{},{key:S.cur+':'+i,proj:S.cur,pid:i,memo:ta.value,updated:Date.now()});  // 속성 수정(edits)은 그대로 보존
   S.recs.set(i,r);persist(()=>idb.put('rec2',r));touchProj();
   const t=new Date();$('#memoSaved').textContent=`저장됨 ${pad(t.getHours())}:${pad(t.getMinutes())}:${pad(t.getSeconds())}`;
   renderHeader();renderList();requestDraw()}
-document.addEventListener('input',e=>{if(e.target.id==='memo'){clearTimeout(memoT);$('#memoSaved').textContent='입력 중…';memoT=setTimeout(saveMemoNow,500)}
+/* 메모를 저장하고, 편집 중인 속성값이 있으면 함께 저장한다 (keepAttr: 메모 자동저장 중에는 속성 편집을 건드리지 않음) */
+function saveMemoNow(keepAttr){saveMemoOnly();if(!keepAttr)commitAttrEdit()}
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT'&&e.target.dataset.ki!==undefined){e.preventDefault();commitAttrEdit()}});
+document.addEventListener('input',e=>{if(e.target.id==='memo'){clearTimeout(memoT);$('#memoSaved').textContent='입력 중…';memoT=setTimeout(()=>saveMemoNow(true),500)}
+  if(e.target.dataset&&e.target.dataset.ki!==undefined){const f=featureOf(S.sel);if(f&&S.ae){const k=(S.ae.keys||[])[+e.target.dataset.ki];e.target.classList.toggle('chg',k!=null&&e.target.value.trim()!==origOf(f,k))}}
   if(e.target.id==='q'){S.q=e.target.value;renderList()}});
 
 /* ================= 사진·그림 저장 ================= */
@@ -1191,11 +1261,12 @@ async function saveBlob(filename,blob){
   setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)}
 function openExport(){
   const L=S.layer;if(!L){toast('먼저 shp를 불러오세요');return}
-  let ph=0,dr=0,mm=0,pl=0;
-  L.features.forEach(f=>{const p=mediaOf(f.i,'photo').length,d=mediaOf(f.i,'draw').length,m=memoOf(f.i).trim()?1:0;ph+=p;dr+=d;mm+=m;if(p||d||m)pl++});
+  saveMemoNow();
+  let ph=0,dr=0,mm=0,pl=0,ea=0;
+  L.features.forEach(f=>{const p=mediaOf(f.i,'photo').length,d=mediaOf(f.i,'draw').length,m=memoOf(f.i).trim()?1:0,a=Object.keys(editsOf(f.i)).length?1:0;ph+=p;dr+=d;mm+=m;ea+=a;if(p||d||m||a)pl++});
   openModal(`<div class="dlg"><h2>ZIP으로 내보내기</h2>
-  <div class="stats"><div><b>${pl}</b>기록한 곳</div><div><b>${ph}</b>사진</div><div><b>${mm}</b>메모</div><div><b>${dr}</b>그림</div></div>
-  <p class="muted">ZIP 안에는 기록목록.csv(좌표·주소·메모)와 장소별 폴더(사진, 그림, 메모.txt)가 들어갑니다. CSV의 X, Y는 원본 좌표라 QGIS에서 구분자 텍스트 레이어로 바로 올릴 수 있습니다.</p>
+  <div class="stats"><div><b>${pl}</b>기록한 곳</div><div><b>${ph}</b>사진</div><div><b>${mm}</b>메모</div><div><b>${dr}</b>그림</div><div><b>${ea}</b>속성 수정</div></div>
+  <p class="muted">ZIP 안에는 기록목록.csv(좌표·주소·메모)와 장소별 폴더(사진, 그림, 메모.txt)가 들어갑니다. CSV의 X, Y는 원본 좌표라 QGIS에서 구분자 텍스트 레이어로 바로 올릴 수 있습니다. 속성을 고친 곳은 '원본_' 열은 그대로 두고 '수정항목'과 '수정_필드명' 열에 바뀐 값이 들어갑니다.</p>
   <label class="chk"><input type="checkbox" id="expOnly" checked> 기록이 있는 위치만 포함</label>
   <p class="muted" id="expMsg" style="min-height:20px"></p>
   <div class="row"><button class="btn" data-act="close">닫기</button><button class="btn pri" id="expGo" data-act="expGo">ZIP 만들기</button></div>
@@ -1209,7 +1280,8 @@ async function expGo(){
     const zip=new JSZip(),list=L.features.filter(f=>!only||hasData(f.i));
     if(!list.length){msg.textContent='내보낼 기록이 없습니다.';btn.disabled=false;return}
     const attrCols=L.fields.map(n=>'원본_'+n);
-    const head=['번호','장소명','주소','경도','위도','X','Y','좌표계','메모','사진수','그림수','폴더','메모수정시각',...attrCols];
+    const chgFields=L.fields.filter(n=>list.some(f=>hasOwn(editsOf(f.i),n)));   // 한 번이라도 수정된 필드만 '수정_' 열로 추가
+    const head=['번호','장소명','주소','경도','위도','X','Y','좌표계','메모','사진수','그림수','폴더','메모수정시각',...attrCols,'속성수정시각','수정항목',...chgFields.map(n=>'수정_'+n)];
     const rows=[head.map(csvCell).join(',')];
     for(const f of list){
       const folder=pad(f.i+1,3)+'_'+safeName(f.name),ph=mediaOf(f.i,'photo'),dr=mediaOf(f.i,'draw'),memo=memoOf(f.i),r=S.recs.get(f.i);
@@ -1219,7 +1291,9 @@ async function expGo(){
       dr.forEach((m,k)=>zip.file(`${folder}/그림_${pad(k+1)}.${ext(m)}`,m.blob,zo));
       if(memo.trim())zip.file(`${folder}/메모.txt`,'\uFEFF'+memo.replace(/\r?\n/g,'\r\n'),zo);
       const upd=r&&r.updated?new Date(r.updated).toLocaleString('sv-SE'):'';
-      rows.push([f.i+1,f.name,f.addr,f.lng.toFixed(7),f.lat.toFixed(7),f.x.toFixed(3),f.y.toFixed(3),'EPSG:'+L.epsg,memo,ph.length,dr.length,folder,upd,...L.fields.map(n=>f.attrs[n])].map(csvCell).join(','))}
+      const ed=editsOf(f.i),edAt=r&&r.editedAt?new Date(r.editedAt).toLocaleString('sv-SE'):'',
+        edTxt=Object.keys(ed).map(k=>`${k}: ${origOf(f,k)||'(빈값)'} → ${ed[k]||'(빈값)'}`).join(' | ');
+      rows.push([f.i+1,f.name,f.addr,f.lng.toFixed(7),f.lat.toFixed(7),f.x.toFixed(3),f.y.toFixed(3),'EPSG:'+L.epsg,memo,ph.length,dr.length,folder,upd,...L.fields.map(n=>f.attrs[n]),edAt,edTxt,...chgFields.map(n=>hasOwn(ed,n)?ed[n]:'')].map(csvCell).join(','))}
     zip.file('기록목록.csv','\uFEFF'+rows.join('\r\n'));
     const blob=await zip.generateAsync({type:'blob',compression:'STORE'},m=>{msg.textContent='압축하는 중… '+Math.round(m.percent)+'%'});
     const d=new Date(),stamp=`${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}`;
@@ -1462,6 +1536,7 @@ async function loadProject(id){
   try{
     if(meta&&meta.hasLayer){const l=await idb.get('kv','layer:'+id);if(l)S.layer=prep(l)}
     (await idb.allBy('rec2','proj',id)).forEach(r=>S.recs.set(r.pid,r));
+    if(S.layer)S.layer.features.forEach(f=>{if(S.recs.has(f.i)&&S.recs.get(f.i).edits)syncNameAddr(f,Object.keys(S.recs.get(f.i).edits))});  // 수정한 이름·주소 복원
     (await idb.allBy('media','proj',id)).forEach(m=>{if(!S.media.has(m.pid))S.media.set(m.pid,[]);S.media.get(m.pid).push(m)});
     await idb.put('kv',id,'cur')
   }catch(e){S.volatile=true;$('#vol').hidden=false}}
@@ -1545,6 +1620,11 @@ document.addEventListener('click',async e=>{
     case 'basemap':S.base=S.base==='osm'?'sat':'osm';b.textContent=S.base==='osm'?'위성':'지도';requestDraw();break;
     case 'pick':setTab('map');select(+b.dataset.i,true);break;
     case 'deselect':deselect();break;
+    case 'attrEdit':attrEditStart();break;
+    case 'attrCancel':attrEditCancel();break;
+    case 'attrSave':commitAttrEdit();break;
+    case 'attrRevert':{const f=featureOf(S.sel),k=S.ae&&S.ae.keys&&S.ae.keys[+b.dataset.kr],inp=b.parentElement.querySelector('[data-ki]');
+      if(f&&k!=null&&inp){inp.value=origOf(f,k);inp.classList.remove('chg')}break}
     case 'sheetMin':{const sh=$('#sheet');sh.classList.toggle('min');b.textContent=sh.classList.contains('min')?'펼치기':'접기';break}
     case 'copyAddr':{const f=featureOf(S.sel);try{await navigator.clipboard.writeText(f.addr);toast('주소를 복사했습니다')}catch(err){toast('복사하지 못했습니다. 주소를 길게 눌러 복사하세요')}break}
     case 'shoot':if(S.sel!=null)$('#camIn').click();break;
