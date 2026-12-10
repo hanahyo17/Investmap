@@ -1742,7 +1742,11 @@ boot();
   let exiting=false;
   const guard=()=>{try{history.pushState({fnGuard:1},'')}catch(e){}};
   try{history.replaceState({fnBase:1},'')}catch(e){}
-  guard();
+  /* 크롬은 사용자가 화면을 누르기 전에 쌓은 기록을 뒤로가기에서 건너뛴다. 그래서 첫 터치 때 쌓는다. */
+  let armed=false;
+  const EV=['pointerup','touchend','click','keyup'];
+  function arm(){if(armed)return;armed=true;guard();EV.forEach(n=>removeEventListener(n,arm,true))}
+  EV.forEach(n=>addEventListener(n,arm,true));
   const dlgOpen=()=>!dlg.hidden;
   function hideDlg(){dlg.hidden=true}
   function showDlg(){dlg.hidden=false;try{yes.focus()}catch(e){}}
