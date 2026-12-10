@@ -204,6 +204,10 @@ textarea#memo{width:100%;min-height:96px;resize:vertical;border:1px solid var(--
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(76px + env(safe-area-inset-bottom,0px));background:#202823;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;z-index:90;max-width:min(92%,460px);text-align:center;opacity:0;pointer-events:none;transition:opacity .18s}
 #toast.on{opacity:1}
 @media (prefers-reduced-motion:reduce){#toast{transition:none}}
+#exitDlg{position:fixed;inset:0;z-index:95;background:rgba(10,14,12,.55);display:flex;align-items:center;justify-content:center;padding:16px}
+#exitDlg[hidden]{display:none}
+#exitDlg .dlg{border-radius:14px;max-width:360px;max-height:none}
+#exitDlg h2{font-size:18px}
 </style>
 
 <div id="app">
@@ -249,6 +253,7 @@ textarea#memo{width:100%;min-height:96px;resize:vertical;border:1px solid var(--
 </div>
 <div id="modal" hidden></div>
 <div id="toast" role="status" aria-live="polite"></div>
+<div id="exitDlg" hidden role="alertdialog" aria-modal="true" aria-labelledby="exitTtl"><div class="dlg"><h2 id="exitTtl">종료하시겠습니까?</h2><p class="muted">저장된 기록은 그대로 유지됩니다.</p><div class="row"><button class="btn" id="exitNo">취소</button><button class="btn pri" id="exitYes">종료</button></div></div></div>
 <input type="file" id="camIn" accept="image/*" capture="environment" hidden>
 <input type="file" id="galIn" accept="image/*" multiple hidden>
 <input type="file" id="shpIn" multiple hidden>
@@ -1727,6 +1732,43 @@ async function boot(){
   if(S.layer&&S.layer.sample)toast('예시 업무입니다. 위의 "조사점 불러오기"로 실제 파일을 올리세요.',4200)}
 window.__t={loadProject,curMeta,pickLine,parseLines,convertLayer,BASES,syncCad,parseShp,parseDbf,tmForward,tmInverse,CRS,S,M,openDraw,toLngLat};
 boot();
+
+/* ================= 뒤로가기 처리 =================
+   뒤로가기를 누르면 앱이 바로 닫히지 않고, 열린 화면(모달·시트·속성창·목록)을 먼저 닫는다.
+   더 닫을 화면이 없을 때만 "종료하시겠습니까?" 확인창을 띄운다. */
+(function(){
+  if(!history.pushState)return;
+  const dlg=document.getElementById('exitDlg'),yes=document.getElementById('exitYes'),no=document.getElementById('exitNo');
+  let exiting=false;
+  const guard=()=>{try{history.pushState({fnGuard:1},'')}catch(e){}};
+  try{history.replaceState({fnBase:1},'')}catch(e){}
+  guard();
+  const dlgOpen=()=>!dlg.hidden;
+  function hideDlg(){dlg.hidden=true}
+  function showDlg(){dlg.hidden=false;try{yes.focus()}catch(e){}}
+  function closeTopLayer(){
+    if(!$('#modal').hidden){closeModal();return true}
+    if(S.sel!=null){deselect();return true}
+    if(S.pick){hideInfo();requestDraw();return true}
+    if(S.tab==='list'){setTab('map');return true}
+    return false}
+  function doExit(){
+    exiting=true;hideDlg();
+    try{window.close()}catch(e){}
+    try{history.go(-2)}catch(e){}
+    /* 설치된 앱은 스크립트로 닫히지 않을 수 있어, 그때는 마지막 한 번의 뒤로가기로 종료되게 한다 */
+    setTimeout(()=>{if(document.visibilityState==='visible'){try{history.go(-1)}catch(e){}toast('뒤로가기를 한 번 더 누르면 종료됩니다',3000)}},600)}
+  addEventListener('popstate',e=>{
+    if(exiting)return;
+    if(e.state&&e.state.fnGuard)return;
+    guard();
+    if(dlgOpen()){hideDlg();return}
+    if(!closeTopLayer())showDlg()});
+  yes.addEventListener('click',doExit);
+  no.addEventListener('click',hideDlg);
+  dlg.addEventListener('click',e=>{if(e.target===dlg)hideDlg()});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&dlgOpen())hideDlg()});
+})();
 </script>
 
 <script>if("serviceWorker" in navigator&&/^https?:$/.test(location.protocol)){addEventListener("load",function(){navigator.serviceWorker.register("./sw.js").catch(function(){})})}</script>
