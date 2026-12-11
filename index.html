@@ -222,6 +222,10 @@ textarea#memo{width:100%;min-height:96px;resize:vertical;border:1px solid var(--
 .fdlist li{display:flex;gap:6px;align-items:center;border-bottom:1px solid var(--line);padding:6px 0}
 .fdlist li>span{flex:1;min-width:0;overflow-wrap:anywhere}
 .fdlist small{display:block;color:var(--muted)}
+.fdlist li.fdrow{flex-wrap:wrap}
+.fdlist li.fdrow>span{flex-basis:100%}
+.fdbtn{display:flex;gap:6px;width:100%}
+.fdbtn .btn{flex:1;padding:0 4px}
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(76px + env(safe-area-inset-bottom,0px));background:#202823;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;z-index:90;max-width:min(92%,460px);text-align:center;opacity:0;pointer-events:none;transition:opacity .18s}
 #toast.on{opacity:1}
 body:has(#placeBar:not([hidden])) #toast{bottom:calc(200px + env(safe-area-inset-bottom,0px))}
@@ -1011,7 +1015,7 @@ async function impGo(btn){
   const anyData=S.recs.size>0||S.media.size>0,mine=!!(S.layer&&S.layer.features.some(isChanged));
   if((mine||(anyData&&!(S.layer&&S.layer.sample)))&&!I.confirmWipe){I.confirmWipe=true;btn.textContent='기존 기록을 지우고 불러오기 (한 번 더)';return}
   await wipeAll();
-  const keepUF=(S.layer&&S.layer.userFields)||[];
+  const keepUF=((S.layer&&S.layer.userFields)||[]).filter(u=>!u.only).map(u=>{const c=Object.assign({},u);delete c.hidden;return c});
   S.layer=prep({name:I.g.name,sample:false,epsg:impEpsg(I),nameField:I.nameF,addrField:I.addrF,fields:I.dbf.fields,userFields:keepUF,loadedAt:Date.now(),features:feats});
   const pm=curMeta();pm.hasLayer=true;pm.count=feats.length;pm.epsg=impEpsg(I);pm.sample=false;pm.updated=Date.now();
   if(/^(예시 업무|새 업무|업무 \d+)$/.test(pm.name))pm.name=I.g.name;
@@ -1676,6 +1680,14 @@ function locate(){
 let PL=null;   // 위치 지정 중: {mode:'add'|'move', i}
 const nextIdx=L=>Math.max(L.nextI||0,L.features.reduce((m,f)=>Math.max(m,f.i+1),0));
 const userFields=L=>(L&&L.userFields)||[];
+/* 항목의 적용 범위: u.only 가 있으면 그 점들에만, 없으면 u.hidden 을 뺀 모든 점 */
+const onPoint=(u,i)=>u.only?u.only.includes(i):!(u.hidden||[]).includes(i);
+function attachField(u,i){if(u.only){if(!u.only.includes(i))u.only.push(i)}else u.hidden=(u.hidden||[]).filter(x=>x!==i)}
+function detachField(u,i){if(u.only)u.only=u.only.filter(x=>x!==i);else if(!(u.hidden||[]).includes(i))u.hidden=[...(u.hidden||[]),i]}
+function pruneFields(L){
+  if(!L||!L.userFields)return;const ids=new Set(L.features.map(f=>f.i));
+  L.userFields.forEach(u=>{if(u.only)u.only=u.only.filter(i=>ids.has(i));if(u.hidden)u.hidden=u.hidden.filter(i=>ids.has(i))});
+  L.userFields=L.userFields.filter(u=>!u.only||u.only.length)}
 let layerDirty=null,layerT=0;
 function flushLayer(){
   clearTimeout(layerT);const d=layerDirty;layerDirty=null;if(!d)return Promise.resolve();
@@ -1743,7 +1755,7 @@ async function ptDelete(btn){
   if(btn.dataset.armed!=='1'){btn.dataset.armed='1';btn.textContent=f.added?'사진·메모도 삭제 (한 번 더)':'삭제 확인 (한 번 더)';
     setTimeout(()=>{if(btn.isConnected){btn.dataset.armed='';btn.textContent='점 삭제'}},3500);return}
   saveMemoNow();
-  if(f.added){S.sel=null;$('#sheet').hidden=true;await dropRecords(f.i);S.layer.features=S.layer.features.filter(x=>x!==f);await saveLayer();refreshAll();toast('추가했던 점을 삭제했습니다')}
+  if(f.added){S.sel=null;$('#sheet').hidden=true;await dropRecords(f.i);S.layer.features=S.layer.features.filter(x=>x!==f);pruneFields(S.layer);await saveLayer();refreshAll();toast('추가했던 점을 삭제했습니다')}
   else{f.deleted=Date.now();await saveLayer();renderSheet();refreshAll();toast('삭제 표시했습니다. 원본 파일은 바뀌지 않습니다')}}
 async function ptRestore(){const f=featureOf(S.sel);if(!f)return;saveMemoNow();delete f.deleted;await saveLayer();renderSheet();refreshAll()}
 async function ptOrigin(){const f=featureOf(S.sel);if(!f||!f.orig)return;saveMemoNow();Object.assign(f,f.orig);prep({features:[f]});delete f.orig;delete f.moved;clearAutoAddr(f);await saveLayer();renderSheet();refreshAll();centerOn(f);toast('원래 위치로 되돌렸습니다')}
@@ -1751,7 +1763,7 @@ async function revertPoints(){
   const L=S.layer;if(!L)return;
   L.features=L.features.filter(f=>!f.added);
   L.features.forEach(f=>{if(f.orig){Object.assign(f,f.orig);delete f.orig;clearAutoAddr(f)}delete f.moved;delete f.deleted;syncNameAddr(f)});
-  prep(L);await saveLayer()}
+  pruneFields(L);prep(L);await saveLayer()}
 
 /* ================= 좌표 → 주소 자동 입력 (브이월드) =================
    주소가 빈 점을 열면 도로명·지번 주소를 찾아 저장한다. 직접 입력했거나 파일에 있던 주소는 덮어쓰지 않는다. */
@@ -1803,7 +1815,7 @@ function suggest(k){
   for(const f of S.layer.features){if(f.added)continue;const v=valOf(f,k);if(!v)continue;n++;seen.add(v);if(seen.size>30)return []}
   return n>seen.size?[...seen]:[]}
 function ufBox(f){
-  const L=S.layer,us=userFields(L),v=uvOf(f.i);
+  const L=S.layer,us=userFields(L).filter(u=>onPoint(u,f.i)),v=uvOf(f.i);
   let basic='';
   if(f.added){
     const one=k=>{
@@ -1843,35 +1855,56 @@ document.addEventListener('change',e=>{const t=e.target;if(t.dataset&&t.dataset.
 let FD=null;
 function openFields(editId){
   saveMemoNow();
-  const us=userFields(S.layer),u=us.find(x=>x.id===editId);FD={id:u?u.id:null};
+  const i=S.sel,f=i!=null?featureOf(i):null;if(!f)return;
+  const us=userFields(S.layer),u=us.find(x=>x.id===editId);FD={id:u?u.id:null,scope:'one'};
+  const here=us.filter(x=>onPoint(x,i)),other=us.filter(x=>!onPoint(x,i));
+  const info=x=>`<span><b>${esc(x.name)}</b><small>${FTYPE[x.type]}${x.type==='select'?': '+esc((x.options||[]).join(', ')):''}</small></span>`;
   openModal(`<div class="dlg"><h2>조사 항목 관리</h2>
-  <p class="muted">여기서 만든 항목은 이 업무의 모든 점에서 입력할 수 있고, 엑셀의 열이 됩니다. 위도·경도는 따로 만들지 않아도 자동으로 들어갑니다.</p>
-  <ul class="fdlist">${us.length?us.map((x,n)=>`<li><span><b>${esc(x.name)}</b><small>${FTYPE[x.type]}${x.type==='select'?': '+esc((x.options||[]).join(', ')):''}</small></span>
-    <button class="btn sm" data-act="fdUp" data-id="${x.id}" ${n?'':'disabled'} aria-label="위로">▲</button><button class="btn sm" data-act="fdEdit" data-id="${x.id}">수정</button><button class="btn sm danger" data-act="fdDel" data-id="${x.id}">삭제</button></li>`).join(''):'<li class="muted">만든 항목이 없습니다.</li>'}</ul>
-  <div class="field"><label for="fdName">${u?'항목 수정':'새 항목 이름'}</label><input id="fdName" type="text" maxlength="30" autocomplete="off" value="${u?esc(u.name):''}" placeholder="예: 막힘정도"></div>
+  <p class="muted"><b>${esc(f.name)}</b> 점의 항목입니다. 위도·경도는 자동으로 들어갑니다.</p>
+  <ul class="fdlist">${here.length?here.map(x=>`<li class="fdrow">${info(x)}<div class="fdbtn">
+    <button class="btn sm" data-act="fdEdit" data-id="${x.id}">수정</button><button class="btn sm danger" data-act="fdOff" data-id="${x.id}" data-label="이 점에서 삭제">이 점에서 삭제</button><button class="btn sm danger" data-act="fdDel" data-id="${x.id}" data-label="모든 점에서 삭제">모든 점에서 삭제</button></div></li>`).join(''):'<li class="muted">이 점에는 항목이 없습니다.</li>'}</ul>
+  ${other.length?`<p class="muted" style="margin-top:12px">다른 점에서 쓰는 항목</p><ul class="fdlist">${other.map(x=>`<li>${info(x)}<button class="btn sm" data-act="fdOn" data-id="${x.id}">이 점에도 넣기</button></li>`).join('')}</ul>`:''}
+  <div class="field"><label for="fdName">${u?'항목 수정 (이 항목을 쓰는 모든 점에 적용)':'새 항목 이름'}</label><input id="fdName" type="text" maxlength="30" autocomplete="off" value="${u?esc(u.name):''}" placeholder="예: 막힘정도"></div>
   <div class="field"><label for="fdType">입력 방식</label><select id="fdType">${Object.entries(FTYPE).map(([k,l])=>`<option value="${k}" ${u&&u.type===k?'selected':''}>${l}</option>`).join('')}</select></div>
   <div class="field" id="fdOptBox" ${u&&u.type==='select'?'':'hidden'}><label for="fdOpts">선택할 값 (쉼표로 구분)</label><input id="fdOpts" type="text" autocomplete="off" value="${u?esc((u.options||[]).join(', ')):''}" placeholder="예: 상, 중, 하"></div>
+  ${u?'':'<div class="field"><label>어디에 만들까요</label><div class="seg"><button data-act="fdScope" data-s="one" aria-pressed="true">이 점에만</button><button data-act="fdScope" data-s="all" aria-pressed="false">모든 점</button></div></div>'}
   <button class="btn pri" style="width:100%" data-act="fdSave">${u?'수정 저장':'항목 추가'}</button>
   <div class="row"><button class="btn" data-act="fdDone">닫기</button></div></div>`)}
 const RESERVED=['번호','작업구분','장소명','주소','지번주소','위도','경도','X','Y','좌표계','메모','사진수','그림수','사진파일','최종수정'];
+function fdScope(btn){if(!FD)return;FD.scope=btn.dataset.s;btn.parentElement.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b===btn)))}
 async function fdSave(){
   const name=($('#fdName').value||'').trim(),type=$('#fdType').value;
   const options=[...new Set(($('#fdOpts').value||'').split(/[,，]/).map(s=>s.trim()).filter(Boolean))];
   if(!name){toast('항목 이름을 입력하세요');return}
   if(type==='select'&&!options.length){toast('선택할 값을 입력하세요');return}
-  const L=S.layer,id=FD&&FD.id;
+  const L=S.layer,id=FD&&FD.id,i=S.sel,one=FD&&FD.scope==='one';
   if(RESERVED.includes(name)){toast(`'${name}'은(는) 자동으로 들어가는 열 이름입니다. 다른 이름을 쓰세요`,3600);return}
-  if(L&&((L.fields||[]).includes(name)||userFields(L).some(u=>u.name===name&&u.id!==id))){toast('같은 이름의 항목이 이미 있습니다');return}
-  const LL=ensureLayer();LL.userFields=userFields(LL);
-  const u=LL.userFields.find(x=>x.id===id);
-  if(u)Object.assign(u,{name,type,options});else LL.userFields.push({id:uid(),name,type,options});
-  await saveLayer();openFields();renderHeader();toast(u?'항목을 수정했습니다':'항목을 추가했습니다')}
-async function fdUp(id){const a=userFields(S.layer),n=a.findIndex(x=>x.id===id);if(n>0){[a[n-1],a[n]]=[a[n],a[n-1]];await saveLayer();openFields()}}
+  if((L.fields||[]).includes(name)){toast('불러온 파일에 같은 이름의 필드가 있습니다');return}
+  L.userFields=userFields(L);
+  const same=L.userFields.find(u=>u.name===name&&u.id!==id),u=L.userFields.find(x=>x.id===id);
+  if(u){if(same){toast('같은 이름의 항목이 이미 있습니다');return}Object.assign(u,{name,type,options})}
+  else if(same){   // 같은 이름이 이미 있으면 새 열을 만들지 않고 그 항목을 함께 쓴다
+    if(one)attachField(same,i);else{delete same.only;delete same.hidden}}
+  else{const n={id:uid(),name,type,options};if(one)n.only=[i];L.userFields.push(n)}
+  await saveLayer();openFields();renderHeader();
+  toast(u?'항목을 수정했습니다':same?'이미 있는 항목을 가져왔습니다':one?'이 점에 항목을 추가했습니다':'모든 점에 항목을 추가했습니다')}
+function fdArm(btn){
+  if(btn.dataset.armed==='1')return true;
+  btn.dataset.armed='1';btn.textContent='한 번 더 (값도 삭제)';
+  setTimeout(()=>{if(btn.isConnected){btn.dataset.armed='';btn.textContent=btn.dataset.label}},3500);return false}
+async function dropValue(r,id){if(r&&r.uv&&hasOwn(r.uv,id)){delete r.uv[id];await persist(()=>idb.put('rec2',r))}}
+async function fdOff(btn){
+  if(!fdArm(btn))return;
+  const id=btn.dataset.id,i=S.sel,u=userFields(S.layer).find(x=>x.id===id);if(!u)return;
+  detachField(u,i);await dropValue(S.recs.get(i),id);
+  if(u.only&&!u.only.length)S.layer.userFields=userFields(S.layer).filter(x=>x!==u);
+  await saveLayer();openFields();renderHeader();toast('이 점에서만 삭제했습니다')}
+async function fdOn(id){const u=userFields(S.layer).find(x=>x.id===id);if(u){attachField(u,S.sel);await saveLayer();openFields()}}
 async function fdDel(btn){
-  if(btn.dataset.armed!=='1'){btn.dataset.armed='1';btn.textContent='값도 삭제';setTimeout(()=>{if(btn.isConnected){btn.dataset.armed='';btn.textContent='삭제'}},3500);return}
+  if(!fdArm(btn))return;
   const id=btn.dataset.id;S.layer.userFields=userFields(S.layer).filter(x=>x.id!==id);
-  for(const r of S.recs.values())if(r.uv&&hasOwn(r.uv,id)){delete r.uv[id];await persist(()=>idb.put('rec2',r))}
-  await saveLayer();openFields()}
+  for(const r of S.recs.values())await dropValue(r,id);
+  await saveLayer();openFields();renderHeader();toast('모든 점에서 삭제했습니다')}
 function fdDone(){closeModal();if(S.sel!=null)renderSheet();refreshAll()}
 
 /* ================= 조사 결과 엑셀 ================= */
@@ -1925,7 +1958,9 @@ document.addEventListener('click',async e=>{
     case 'fdOpen':openFields();break;
     case 'fdSave':fdSave();break;
     case 'fdEdit':openFields(b.dataset.id);break;
-    case 'fdUp':fdUp(b.dataset.id);break;
+    case 'fdOff':fdOff(b);break;
+    case 'fdOn':fdOn(b.dataset.id);break;
+    case 'fdScope':fdScope(b);break;
     case 'fdDel':fdDel(b);break;
     case 'fdDone':fdDone();break;
     case 'zin':zoomAt(M.w/2,M.h/2,M.z+1);break;
