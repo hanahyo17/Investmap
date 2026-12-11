@@ -694,7 +694,7 @@ function renderList(){
   const ul=$('#list'),L=S.layer;if(!L){ul.innerHTML='<li class="empty">불러온 shp가 없습니다.</li>';return}
   const q=S.q.trim().toLowerCase(),lf=S.lf||'all',ls=S.ls||'auto';
   $('#lf').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===lf)));$('#ls').value=ls;
-  let arr=L.features.filter(f=>(!q||f.name.toLowerCase().includes(q)||(f.addr||'').toLowerCase().includes(q))&&(lf==='all'||(lf==='done')===hasAny(f)));
+  let arr=L.features.filter(f=>(!q||f.name.toLowerCase().includes(q)||addrOf(f).toLowerCase().includes(q))&&(lf==='all'||(lf==='done')===hasAny(f)));
   const lastTs=i=>{let t=(S.recs.get(i)||{}).updated||0;(S.media.get(i)||[]).forEach(m=>{if(m.ts>t)t=m.ts});return t};
   arr=arr.map(f=>({f,d:S.loc?hav(S.loc.lat,S.loc.lng,f.lat,f.lng):null}));
   const mode=ls==='auto'?(S.loc?'near':'no'):ls;
@@ -706,7 +706,7 @@ function renderList(){
   ul.innerHTML=arr.length?arr.map(({f,d})=>{
     const ph=mediaOf(f.i,'photo').length,dr=mediaOf(f.i,'draw').length,mm=memoOf(f.i).trim()?1:0;
     const t=[f.deleted?'삭제':f.added?'신규':f.moved?'위치수정':'',ph?'사진 '+ph:'',mm?'메모':'',dr?'그림 '+dr:'',hasUv(f.i)?'항목':''].filter(Boolean).join(' · ');
-    return `<li><button data-act="pick" data-i="${f.i}"><span class="no">${pad(f.i+1,3)}</span><b>${esc(f.name)}</b><span class="st ${t?'on':''}">${t||'미기록'}</span><small>${esc(f.addr||'주소 없음')}</small><span class="dist">${d==null?'':fmtDist(d)}</span></button></li>`}).join('')
+    return `<li><button data-act="pick" data-i="${f.i}"><span class="no">${pad(f.i+1,3)}</span><b>${esc(f.name)}</b><span class="st ${t?'on':''}">${t||'미기록'}</span><small>${esc(addrOf(f)||'주소 없음')}</small><span class="dist">${d==null?'':fmtDist(d)}</span></button></li>`}).join('')
     :'<li class="empty">검색 결과가 없습니다.</li>'}
 function refreshAll(){renderHeader();renderList();requestDraw()}
 function setTab(t){
@@ -721,7 +721,7 @@ function navLinks(f){
   const n=encodeURIComponent(f.name),la=f.lat.toFixed(6),lo=f.lng.toFixed(6);
   return {kakao:`https://map.kakao.com/link/to/${n},${la},${lo}`,
     naver:`nmap://route/car?dlat=${la}&dlng=${lo}&dname=${n}&appname=kr.fieldnote.web`,
-    naverWeb:`https://map.naver.com/p/search/${encodeURIComponent(f.addr||f.name)}`}}
+    naverWeb:`https://map.naver.com/p/search/${encodeURIComponent(addrOf(f)||f.name)}`}}
 const ICON_PLUS='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
 function attrKeys(f){
   const L=S.layer,ks=(L&&L.fields&&L.fields.length)?[...L.fields]:[];
@@ -784,7 +784,9 @@ function renderSheet(){
   sh.innerHTML=`<div class="grab"><i></i><button data-act="sheetMin" id="minBtn">${sh.classList.contains('min')?'펼치기':'접기'}</button><button class="x" data-act="deselect" aria-label="닫기">닫기</button></div>
   <div class="sh-no">No. ${pad(f.i+1,3)}${f.added?' · 신규':''}${f.moved&&!f.added?' · 위치수정':''}</div>
   <h2>${esc(f.name)}</h2>
-  <p class="addr"><span>${esc(f.addr||'주소 정보 없음')}</span>${f.addr?'<button class="btn sm" data-act="copyAddr">복사</button>':''}</p>
+  <p class="addr"><span>${esc(addrOf(f)||'주소 정보 없음')}</span><button class="btn sm" data-act="copyAddr" ${addrOf(f)?'':'hidden'}>복사</button></p>
+  <p class="coord" id="jibunLine" ${f.jibun?'':'hidden'}>지번 ${esc(f.jibun||'')}</p>
+  <p class="coord" id="addrMsg" hidden></p>
   <p class="coord mono">${f.lat.toFixed(6)}, ${f.lng.toFixed(6)}${S.layer.epsg!==4326?` · X ${f.x.toFixed(1)} Y ${f.y.toFixed(1)}`:''}</p>
   <div class="nav"><a class="btn pri" href="${nl.kakao}" target="_blank" rel="noopener">카카오맵 길찾기</a><a class="btn pri" href="${nl.naver}">네이버지도 길찾기</a></div>
   <p class="nav-h">네이버지도 앱이 열리지 않으면 <a href="${nl.naverWeb}" target="_blank" rel="noopener">웹에서 검색</a></p>
@@ -798,7 +800,7 @@ function renderSheet(){
   </div>
   <div class="ptact"><button class="btn" data-act="moveStart">위치 이동</button>${f.moved&&!f.added?'<button class="btn" data-act="ptOrigin">원위치</button>':''}${f.deleted?'':'<button class="btn danger" data-act="ptDel">점 삭제</button>'}</div>`;
   $('#memo').value=memoOf(f.i);
-  renderMedia()}
+  renderMedia();fillAddr(f)}
 function renderMedia(){
   const f=featureOf(S.sel);if(!f||!$('#shPh'))return;
   const ph=mediaOf(f.i,'photo'),dr=mediaOf(f.i,'draw');
@@ -1348,7 +1350,7 @@ async function expGo(){
       const upd=r&&r.updated?new Date(r.updated).toLocaleString('sv-SE'):'';
       const ed=editsOf(f.i),edAt=r&&r.editedAt?new Date(r.editedAt).toLocaleString('sv-SE'):'',
         edTxt=Object.keys(ed).map(k=>`${k}: ${origOf(f,k)||'(빈값)'} → ${ed[k]||'(빈값)'}`).join(' | ');
-      rows.push([f.i+1,f.name,f.addr,f.lng.toFixed(7),f.lat.toFixed(7),f.x.toFixed(3),f.y.toFixed(3),'EPSG:'+L.epsg,memo,ph.length,dr.length,folder,upd,...L.fields.map(n=>f.attrs[n]),edAt,edTxt,...chgFields.map(n=>hasOwn(ed,n)?ed[n]:''),kindOf(f),...userFields(L).map(u=>uvOf(f.i)[u.id]||'')].map(csvCell).join(','))}
+      rows.push([f.i+1,f.name,addrOf(f),f.lng.toFixed(7),f.lat.toFixed(7),f.x.toFixed(3),f.y.toFixed(3),'EPSG:'+L.epsg,memo,ph.length,dr.length,folder,upd,...L.fields.map(n=>f.attrs[n]),edAt,edTxt,...chgFields.map(n=>hasOwn(ed,n)?ed[n]:''),kindOf(f),...userFields(L).map(u=>uvOf(f.i)[u.id]||'')].map(csvCell).join(','))}
     zip.file('기록목록.csv','\uFEFF'+rows.join('\r\n'));
     zip.file('조사결과.xlsx',await(await resultXlsx(L,list)).arrayBuffer());
     const blob=await zip.generateAsync({type:'blob',compression:'STORE'},m=>{msg.textContent='압축하는 중… '+Math.round(m.percent)+'%'});
@@ -1725,7 +1727,7 @@ async function placeOk(){
   else{
     const f=featureOf(i);if(!f)return;
     if(!f.added&&!f.orig)f.orig={lng:f.lng,lat:f.lat,x:f.x,y:f.y};
-    setPos(f,lng,lat,S.layer.epsg);if(!f.added)f.moved=Date.now()}
+    setPos(f,lng,lat,S.layer.epsg);if(!f.added)f.moved=Date.now();clearAutoAddr(f)}
   endPlace(false);await saveLayer();refreshAll();select(i,true);
   toast(p.mode==='add'?'점을 추가했습니다. 항목을 입력하세요':'위치를 옮겼습니다')}
 function placeGps(){
@@ -1747,12 +1749,48 @@ async function ptDelete(btn){
   if(f.added){S.sel=null;$('#sheet').hidden=true;await dropRecords(f.i);S.layer.features=S.layer.features.filter(x=>x!==f);await saveLayer();refreshAll();toast('추가했던 점을 삭제했습니다')}
   else{f.deleted=Date.now();await saveLayer();renderSheet();refreshAll();toast('삭제 표시했습니다. 원본 파일은 바뀌지 않습니다')}}
 async function ptRestore(){const f=featureOf(S.sel);if(!f)return;saveMemoNow();delete f.deleted;await saveLayer();renderSheet();refreshAll()}
-async function ptOrigin(){const f=featureOf(S.sel);if(!f||!f.orig)return;saveMemoNow();Object.assign(f,f.orig);prep({features:[f]});delete f.orig;delete f.moved;await saveLayer();renderSheet();refreshAll();centerOn(f);toast('원래 위치로 되돌렸습니다')}
+async function ptOrigin(){const f=featureOf(S.sel);if(!f||!f.orig)return;saveMemoNow();Object.assign(f,f.orig);prep({features:[f]});delete f.orig;delete f.moved;clearAutoAddr(f);await saveLayer();renderSheet();refreshAll();centerOn(f);toast('원래 위치로 되돌렸습니다')}
 async function revertPoints(){
   const L=S.layer;if(!L)return;
   L.features=L.features.filter(f=>!f.added);
-  L.features.forEach(f=>{if(f.orig){Object.assign(f,f.orig);delete f.orig}delete f.moved;delete f.deleted;syncNameAddr(f)});
+  L.features.forEach(f=>{if(f.orig){Object.assign(f,f.orig);delete f.orig;clearAutoAddr(f)}delete f.moved;delete f.deleted;syncNameAddr(f)});
   prep(L);await saveLayer()}
+
+/* ================= 좌표 → 주소 자동 입력 (브이월드) =================
+   주소가 빈 점을 열면 도로명·지번 주소를 찾아 저장한다. 직접 입력했거나 파일에 있던 주소는 덮어쓰지 않는다. */
+const addrOf=f=>f.addr||f.autoAddr||'';
+const addrBusy=new Set();
+function clearAutoAddr(f){
+  if(f.addrAuto){f.addr='';f.addrAuto=false;const k=S.layer&&S.layer.addrField;if(k&&f.attrs)f.attrs[k]=''}
+  delete f.autoAddr;delete f.jibun}
+function addrMsg(i,html){const m=$('#addrMsg');if(!m||S.sel!==i)return;m.innerHTML=html;m.hidden=!html}
+async function fillAddr(f){
+  if(addrOf(f))return;
+  if(!S.vkey){addrMsg(f.i,'인증키를 설정하면 주소가 자동으로 입력됩니다. <button class="btn sm" data-act="openKey">키 설정</button>');return}
+  const L=S.layer,lng=f.lng,lat=f.lat,tag=S.cur+':'+f.i+':'+lng+','+lat;
+  if(addrBusy.has(tag))return;addrBusy.add(tag);addrMsg(f.i,'주소를 찾는 중…');
+  try{
+    const d=await jsonp('https://api.vworld.kr/req/address?service=address&request=getAddress&version=2.0&crs=epsg:4326&format=json&errorformat=json&type=both&zipcode=false&simple=false'
+      +'&point='+lng.toFixed(7)+','+lat.toFixed(7)+'&key='+encodeURIComponent(S.vkey)+'&domain='+encodeURIComponent(location.hostname),8000);
+    if(S.layer!==L||!L.features.includes(f)||f.lng!==lng||f.lat!==lat)return;
+    const r=d&&d.response;
+    if(r&&r.status==='NOT_FOUND'){addrMsg(f.i,'이 위치의 주소를 찾지 못했습니다.');return}
+    if(!r||r.status!=='OK')throw Object.assign(new Error((r&&r.error&&(r.error.text||r.error.code))||'응답 오류'),{kind:'api'});
+    const list=[].concat(r.result||[]),pick=t=>{const x=list.find(v=>String(v.type).toLowerCase()===t);return x&&x.text||''};
+    const road=pick('road'),jibun=pick('parcel'),a=road||jibun;
+    if(!a){addrMsg(f.i,'이 위치의 주소를 찾지 못했습니다.');return}
+    if(f.addr)return;   // 찾는 동안 직접 입력한 경우
+    f.jibun=jibun;
+    if(f.added){f.addr=a;f.addrAuto=true;if(L.addrField)f.attrs[L.addrField]=a}else f.autoAddr=a;
+    saveLayer();
+    if(S.sel===f.i){
+      const s=$('#sheet .addr span'),b=$('#sheet [data-act="copyAddr"]'),inp=$('#sheet [data-pt="addr"]'),j=$('#jibunLine');
+      if(s)s.textContent=a;if(b)b.hidden=false;if(inp&&!inp.value)inp.value=a;
+      if(j){j.textContent='지번 '+jibun;j.hidden=!jibun}
+      addrMsg(f.i,'')}
+    renderList()}
+  catch(e){addrMsg(f.i,e.kind==='api'?'브이월드 오류: '+esc(e.message):'주소를 가져오지 못했습니다. 인터넷이 연결되면 점을 다시 눌러 주세요.')}
+  finally{addrBusy.delete(tag)}}
 
 /* ================= 조사 항목 (내가 만드는 속성 필드) ================= */
 const FTYPE={text:'글자',number:'숫자',date:'날짜',select:'선택목록'};
@@ -1779,7 +1817,7 @@ function onUfInput(t){
     const L=S.layer,k=t.dataset.pt==='name'?L.nameField:L.addrField,v=t.value.trim();
     if(k){f.attrs[k]=v;const r=S.recs.get(pid);if(r&&r.edits&&hasOwn(r.edits,k)){delete r.edits[k];persist(()=>idb.put('rec2',r))}}
     if(t.dataset.pt==='name'){f.name=v||'지점 '+(pid+1);const h2=$('#sheet h2');if(h2)h2.textContent=f.name}
-    else{f.addr=v;const a=$('#sheet .addr span');if(a)a.textContent=v||'주소 정보 없음'}
+    else{f.addr=v;f.addrAuto=false;const a=$('#sheet .addr span');if(a)a.textContent=v||'주소 정보 없음'}
     saveLayer(true)}
   renderHeader();requestDraw()}
 document.addEventListener('input',e=>{const t=e.target;if(t.dataset&&(t.dataset.uf||t.dataset.pt))onUfInput(t)});
@@ -1798,7 +1836,7 @@ function openFields(editId){
   <div class="field" id="fdOptBox" ${u&&u.type==='select'?'':'hidden'}><label for="fdOpts">선택할 값 (쉼표로 구분)</label><input id="fdOpts" type="text" autocomplete="off" value="${u?esc((u.options||[]).join(', ')):''}" placeholder="예: 상, 중, 하"></div>
   <button class="btn pri" style="width:100%" data-act="fdSave">${u?'수정 저장':'항목 추가'}</button>
   <div class="row"><button class="btn" data-act="fdDone">닫기</button></div></div>`)}
-const RESERVED=['번호','작업구분','장소명','주소','위도','경도','X','Y','좌표계','메모','사진수','그림수','사진파일','최종수정'];
+const RESERVED=['번호','작업구분','장소명','주소','지번주소','위도','경도','X','Y','좌표계','메모','사진수','그림수','사진파일','최종수정'];
 async function fdSave(){
   const name=($('#fdName').value||'').trim(),type=$('#fdType').value;
   const options=[...new Set(($('#fdOpts').value||'').split(/[,，]/).map(s=>s.trim()).filter(Boolean))];
@@ -1828,7 +1866,7 @@ function resultXlsx(L,list){
   const us=userFields(L),ep=L.epsg===4326?5186:L.epsg;
   const orig=[...(L.fields||[])];L.features.forEach(f=>Object.keys(f.attrs||{}).forEach(k=>{if(!orig.includes(k))orig.push(k)}));
   const extra=orig.filter(k=>k!==L.nameField&&k!==L.addrField);
-  const head=['번호','작업구분','장소명','주소','위도','경도','X','Y','좌표계',...us.map(u=>u.name),'메모','사진수','그림수','사진파일','최종수정'];
+  const head=['번호','작업구분','장소명','주소','지번주소','위도','경도','X','Y','좌표계',...us.map(u=>u.name),'메모','사진수','그림수','사진파일','최종수정'];
   const used=new Set(head);
   extra.forEach(k=>{let n=used.has(k)?'원본_'+k:k;while(used.has(n))n+='_';used.add(n);head.push(n)});
   const data=list.map(f=>{
@@ -1836,7 +1874,7 @@ function resultXlsx(L,list){
     const q=L.epsg===4326?tmForward(f.lng,f.lat,CRS[ep]):[f.x,f.y];
     const files=ph.map((m,k)=>`${folder}/사진_${pad(k+1)}.${m.blob.type==='image/png'?'png':'jpg'}`).join(', ');
     const last=Math.max(0,f.createdAt||0,f.moved||0,f.deleted||0,r.updated||0,r.editedAt||0,...ph.map(m=>m.ts),...dr.map(m=>m.ts));
-    return [f.i+1,kindOf(f),f.name,f.addr,f.lat.toFixed(7),f.lng.toFixed(7),q[0].toFixed(3),q[1].toFixed(3),'EPSG:'+ep,...us.map(u=>uvOf(f.i)[u.id]||''),memoOf(f.i),ph.length,dr.length,files,last?new Date(last).toLocaleString('sv-SE'):'',...extra.map(k=>valOf(f,k))]});
+    return [f.i+1,kindOf(f),f.name,addrOf(f),f.jibun||'',f.lat.toFixed(7),f.lng.toFixed(7),q[0].toFixed(3),q[1].toFixed(3),'EPSG:'+ep,...us.map(u=>uvOf(f.i)[u.id]||''),memoOf(f.i),ph.length,dr.length,files,last?new Date(last).toLocaleString('sv-SE'):'',...extra.map(k=>valOf(f,k))]});
   return makeXlsx('조사결과',head,data)}
 async function resGo(){
   const L=S.layer,msg=$('#resMsg'),btn=$('#resGo');if(!L)return;
@@ -1903,7 +1941,7 @@ document.addEventListener('click',async e=>{
     case 'cad':if(!S.vkey){openKey();break}S.cad=!S.cad;syncCad();toast(S.cad?'지적도를 켰습니다. 지도를 확대하면 필지 경계가 보입니다':'지적도를 껐습니다');break;
     case 'openKey':openKey();break;
     case 'keySave':{const v=($('#keyIn').value||'').trim();if(!v){toast('인증키를 입력하세요');break}
-      S.vkey=v;S.cad=true;resetCad(true);try{localStorage.setItem('fn_vkey',v)}catch(err){}closeModal();syncCad();toast('지적도를 켰습니다. 지도를 확대하면 필지 경계가 보입니다');break}
+      S.vkey=v;S.cad=true;resetCad(true);try{localStorage.setItem('fn_vkey',v)}catch(err){}closeModal();syncCad();if(S.sel!=null){saveMemoNow();renderSheet()}toast('지적도를 켰습니다. 지도를 확대하면 필지 경계가 보입니다');break}
     case 'cadTest':cadTest();break;
     case 'keyClear':S.vkey='';S.cad=false;resetCad(true);try{localStorage.removeItem('fn_vkey')}catch(err){}closeModal();syncCad();toast('인증키를 삭제했습니다');break;
     case 'basemap':S.base=S.base==='osm'?'sat':'osm';b.textContent=S.base==='osm'?'위성':'지도';requestDraw();break;
@@ -1915,7 +1953,7 @@ document.addEventListener('click',async e=>{
     case 'attrRevert':{const f=featureOf(S.sel),k=S.ae&&S.ae.keys&&S.ae.keys[+b.dataset.kr],inp=b.parentElement.querySelector('[data-ki]');
       if(f&&k!=null&&inp){inp.value=origOf(f,k);inp.classList.remove('chg')}break}
     case 'sheetMin':{const sh=$('#sheet');sh.classList.toggle('min');b.textContent=sh.classList.contains('min')?'펼치기':'접기';break}
-    case 'copyAddr':{const f=featureOf(S.sel);try{await navigator.clipboard.writeText(f.addr);toast('주소를 복사했습니다')}catch(err){toast('복사하지 못했습니다. 주소를 길게 눌러 복사하세요')}break}
+    case 'copyAddr':{const f=featureOf(S.sel);try{await navigator.clipboard.writeText(addrOf(f));toast('주소를 복사했습니다')}catch(err){toast('복사하지 못했습니다. 주소를 길게 눌러 복사하세요')}break}
     case 'shoot':if(S.sel!=null)$('#camIn').click();break;
     case 'gallery':if(S.sel!=null)$('#galIn').click();break;
     case 'drawNew':if(S.sel!=null){saveMemoNow();openDraw(S.sel,null)}break;
