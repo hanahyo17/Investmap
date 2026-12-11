@@ -201,8 +201,29 @@ textarea#memo{width:100%;min-height:96px;resize:vertical;border:1px solid var(--
 .wd i{display:block;background:var(--ink);border-radius:50%}
 .grp{display:flex;gap:8px;align-items:center}
 
+#addPt{position:absolute;right:max(10px,env(safe-area-inset-right,0px));bottom:48px;z-index:3;min-height:52px;padding:0 18px;border:0;border-radius:99px;background:var(--accent);color:var(--accent-ink);font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.3)}
+#cross{position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px 0 0 -22px;z-index:4;pointer-events:none}
+#placeBar{position:absolute;left:0;right:0;bottom:0;z-index:6;background:var(--surface);border-top:1px solid var(--line);border-radius:14px 14px 0 0;box-shadow:0 -4px 18px rgba(0,0,0,.22);padding:10px 16px 12px}
+#placeBar p{margin:0 0 2px;font-weight:700}
+#placeBar .mono{font-size:12px;color:var(--muted)}
+#placeBar .row{margin-top:8px}
+#addPt[hidden],#cross[hidden],#placeBar[hidden]{display:none}
+.uf{margin-top:14px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.uf h3{margin:0;font-size:14px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.uf label{display:grid;gap:3px;margin-top:10px;font-size:13px;font-weight:700}
+.uf input,.uf select{width:100%;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);padding:0 10px;font-size:16px;font-weight:400}
+.uf .muted{margin:8px 0 0;font-size:12.5px}
+.ptact{display:flex;gap:8px;margin-top:18px}
+.ptact .btn{flex:1}
+.delnote{margin:10px 0 0;padding:10px 12px;border:1px solid var(--danger);border-radius:10px;color:var(--danger);font-size:13.5px;display:flex;gap:8px;align-items:center;justify-content:space-between}
+#sheet.min .uf,#sheet.min .ptact{display:none}
+.fdlist{list-style:none;margin:10px 0;padding:0}
+.fdlist li{display:flex;gap:6px;align-items:center;border-bottom:1px solid var(--line);padding:6px 0}
+.fdlist li>span{flex:1;min-width:0;overflow-wrap:anywhere}
+.fdlist small{display:block;color:var(--muted)}
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(76px + env(safe-area-inset-bottom,0px));background:#202823;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;z-index:90;max-width:min(92%,460px);text-align:center;opacity:0;pointer-events:none;transition:opacity .18s}
 #toast.on{opacity:1}
+body:has(#placeBar:not([hidden])) #toast{bottom:calc(200px + env(safe-area-inset-bottom,0px))}
 @media (prefers-reduced-motion:reduce){#toast{transition:none}}
 #exitDlg{position:fixed;inset:0;z-index:95;background:rgba(10,14,12,.55);display:flex;align-items:center;justify-content:center;padding:16px}
 #exitDlg[hidden]{display:none}
@@ -232,7 +253,10 @@ textarea#memo{width:100%;min-height:96px;resize:vertical;border:1px solid var(--
         <button data-act="basemap" id="btnBase" aria-label="배경지도 바꾸기">위성</button>
         <button data-act="lbl" id="btnLbl" aria-pressed="true" aria-label="지번 라벨 켜기/끄기">지번</button>
       </div>
-      <div id="emptyMap" hidden><div class="card"><b>이 업무에는 조사점이 없습니다</b><p>조사할 장소가 담긴 점 shp를 불러오세요.</p><button class="btn pri" data-act="openImport">조사점 불러오기</button></div></div>
+      <button id="addPt" data-act="addStart">＋ 점 추가</button>
+      <svg id="cross" hidden viewBox="0 0 44 44" fill="none" aria-hidden="true"><circle cx="22" cy="22" r="11" stroke="#fff" stroke-width="5"/><path d="M22 2v14M22 28v14M2 22h14M28 22h14" stroke="#fff" stroke-width="5"/><circle cx="22" cy="22" r="11" stroke="#d1431a" stroke-width="2.5"/><path d="M22 2v14M22 28v14M2 22h14M28 22h14" stroke="#d1431a" stroke-width="2.5"/><circle cx="22" cy="22" r="2" fill="#d1431a"/></svg>
+      <div id="placeBar" hidden><p id="placeMsg"></p><div class="mono" id="placeCoord"></div><div class="row"><button class="btn" data-act="placeCancel">취소</button><button class="btn" data-act="placeGps">내 위치로</button><button class="btn pri" id="placeOk" data-act="placeOk">여기에 추가</button></div></div>
+      <div id="emptyMap" hidden><div class="card"><b>이 업무에는 조사점이 없습니다</b><p>점 shp를 불러오거나, 지도에서 직접 점을 추가하세요.</p><button class="btn pri" data-act="openImport">조사점 불러오기</button> <button class="btn" data-act="addStart">직접 점 추가</button></div></div>
       <div id="tileNote" hidden>배경지도를 불러오지 못해 점 위치만 표시합니다.</div>
       <div id="cadNote" hidden>지적도를 불러오지 못했습니다. 인증키와 서비스 URL 등록을 확인하세요.<button class="btn sm" data-act="openKey">키 설정</button></div>
     </section>
@@ -417,7 +441,11 @@ const hasOwn=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
 const editsOf=pid=>(S.recs.get(pid)||{}).edits||{};
 const origOf=(f,k)=>{const v=(f.attrs||{})[k];return v==null?'':String(v).trim()};
 const valOf=(f,k)=>{const e=editsOf(f.i);return hasOwn(e,k)?e[k]:origOf(f,k)};
-const hasData=pid=>mediaOf(pid).length>0||memoOf(pid).trim()!==''||Object.keys(editsOf(pid)).length>0;
+const uvOf=pid=>(S.recs.get(pid)||{}).uv||{};
+const hasUv=pid=>Object.values(uvOf(pid)).some(v=>v!=='');
+const hasData=pid=>mediaOf(pid).length>0||memoOf(pid).trim()!==''||Object.keys(editsOf(pid)).length>0||hasUv(pid);
+const isChanged=f=>!!(f.added||f.moved||f.deleted);
+const hasAny=f=>isChanged(f)||hasData(f.i);
 const urlOf=m=>{let u=S.urls.get(m.id);if(!u){u=URL.createObjectURL(m.blob);S.urls.set(m.id,u)}return u};
 
 function sampleLayer(){
@@ -549,7 +577,7 @@ function getTile(b,z,x,y){
   M.tiles.set(k,t);
   if(M.tiles.size>500){const it=M.tiles.keys();for(let i=0;i<100;i++)M.tiles.delete(it.next().value)}
   return t}
-function stateColor(f){return hasData(f.i)?M.col.ok:M.col.mark}
+function stateColor(f){return f.added?'#8a3ffc':hasData(f.i)||f.moved?M.col.ok:M.col.mark}
 function niceScale(){
   const mpp=40075016.686*Math.cos(M.cy>0?(Math.atan(Math.sinh(Math.PI*(1-2*M.cy)))):0)/SC();
   const steps=[1,2,5,10,20,50,100,200,500,1000,2000,5000,10000,20000,50000,100000];
@@ -584,6 +612,7 @@ function draw(){
     for(const f of L.features){
       const x=sx(f.wx),y=sy(f.wy);if(x<-30||y<-30||x>w+30||y>h+30)continue;
       if(f.i===S.sel){selF=f;continue}
+      if(f.deleted){c.beginPath();c.moveTo(x-6,y-6);c.lineTo(x+6,y+6);c.moveTo(x+6,y-6);c.lineTo(x-6,y+6);c.lineWidth=5;c.strokeStyle=M.col.surf;c.stroke();c.lineWidth=2.5;c.strokeStyle=M.col.mark;c.stroke();continue}
       c.beginPath();c.arc(x,y,L.features.length>3000?4:8,0,7);c.fillStyle=stateColor(f);c.fill();c.lineWidth=2;c.strokeStyle=M.col.surf;c.stroke();
       if(showLabel){c.lineWidth=3.5;c.strokeStyle=M.col.surf;c.strokeText(f.name,x+13,y);c.fillStyle=M.col.ink;c.fillText(f.name,x+13,y)}}
     if(selF){const x=sx(selF.wx),y=sy(selF.wy);
@@ -595,6 +624,7 @@ function draw(){
     const mpp=40075016.686*Math.cos(S.loc.lat*Math.PI/180)/SC(),ar=Math.min(S.loc.acc/mpp,200);
     if(ar>10){c.beginPath();c.arc(x,y,ar,0,7);c.fillStyle=M.col.gps;c.globalAlpha=.15;c.fill();c.globalAlpha=1}
     c.beginPath();c.arc(x,y,7,0,7);c.fillStyle=M.col.gps;c.fill();c.lineWidth=3;c.strokeStyle='#fff';c.stroke()}
+  if(PL){const ll=centerLL();$('#placeCoord').textContent=`위도 ${ll.lat.toFixed(6)} · 경도 ${ll.lng.toFixed(6)}`}
   const sc=niceScale();
   c.font='500 11px '+(M.col.font||'sans-serif');c.textBaseline='alphabetic';
   if(sc){const bx=12,by=h-26;c.lineWidth=4;c.strokeStyle=M.col.surf;c.beginPath();c.moveTo(bx,by);c.lineTo(bx+sc.px,by);c.stroke();
@@ -644,6 +674,7 @@ function endPtr(e){
 cv.addEventListener('pointerup',endPtr);cv.addEventListener('pointercancel',endPtr);
 cv.addEventListener('wheel',e=>{e.preventDefault();const p=rel(e);zoomAt(p.x,p.y,M.z-e.deltaY*.0015)},{passive:false});
 function hitTest(px,py){
+  if(PL)return;
   const L=S.layer;if(!L)return;let best=null,bd=26;
   for(const f of L.features){const d=Math.hypot(sx(f.wx)-px,sy(f.wy)-py);if(d<bd){bd=d;best=f}}
   if(best){hideInfo();select(best.i,true);return}
@@ -652,10 +683,10 @@ function hitTest(px,py){
 /* ================= 화면 갱신 ================= */
 function stats(){
   const L=S.layer;if(!L)return {n:0,done:0};
-  let done=0;L.features.forEach(f=>{if(hasData(f.i))done++});return {n:L.features.length,done}}
+  let done=0,n=0,del=0,add=0;L.features.forEach(f=>{if(f.deleted){del++;return}n++;if(f.added)add++;if(hasAny(f))done++});return {n,done,del,add}}
 function renderHeader(){
-  const L=S.layer,st=stats(),pm=curMeta();$('#projName').textContent=pm?pm.name:'업무';$('#emptyMap').hidden=!!L;
-  $('#sub').innerHTML=L?`${L.sample?'<span class="badge">예시</span> ':''}${esc(L.name)} · ${st.n}곳 · 기록 ${st.done}곳`:'조사점을 불러오세요'}
+  const L=S.layer,st=stats(),pm=curMeta();$('#projName').textContent=pm?pm.name:'업무';$('#emptyMap').hidden=!!PL||!!(L&&L.features.length);
+  $('#sub').innerHTML=L?`${L.sample?'<span class="badge">예시</span> ':''}${esc(L.name)} · ${st.n}곳 · 기록 ${st.done}곳${st.add?' · 신규 '+st.add:''}${st.del?' · 삭제 '+st.del:''}`:'조사점을 불러오세요'}
 function fmtDist(m){return m<1000?Math.round(m)+'m':(m/1000).toFixed(1)+'km'}
 function hav(a,b,c,d){const r=Math.PI/180,x=(c-a)*r,y=(d-b)*r,h=Math.sin(x/2)**2+Math.cos(a*r)*Math.cos(c*r)*Math.sin(y/2)**2;return 12742000*Math.asin(Math.sqrt(h))}
 function renderList(){
@@ -663,7 +694,7 @@ function renderList(){
   const ul=$('#list'),L=S.layer;if(!L){ul.innerHTML='<li class="empty">불러온 shp가 없습니다.</li>';return}
   const q=S.q.trim().toLowerCase(),lf=S.lf||'all',ls=S.ls||'auto';
   $('#lf').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===lf)));$('#ls').value=ls;
-  let arr=L.features.filter(f=>(!q||f.name.toLowerCase().includes(q)||(f.addr||'').toLowerCase().includes(q))&&(lf==='all'||(lf==='done')===hasData(f.i)));
+  let arr=L.features.filter(f=>(!q||f.name.toLowerCase().includes(q)||(f.addr||'').toLowerCase().includes(q))&&(lf==='all'||(lf==='done')===hasAny(f)));
   const lastTs=i=>{let t=(S.recs.get(i)||{}).updated||0;(S.media.get(i)||[]).forEach(m=>{if(m.ts>t)t=m.ts});return t};
   arr=arr.map(f=>({f,d:S.loc?hav(S.loc.lat,S.loc.lng,f.lat,f.lng):null}));
   const mode=ls==='auto'?(S.loc?'near':'no'):ls;
@@ -671,14 +702,15 @@ function renderList(){
   else if(mode==='name')arr.sort((a,b)=>a.f.name.localeCompare(b.f.name,'ko'));
   else if(mode==='recent')arr.sort((a,b)=>lastTs(b.f.i)-lastTs(a.f.i));
   else arr.sort((a,b)=>a.f.i-b.f.i);
-  const st_=stats();$('#lcnt').textContent=`기록 ${st_.done} / 전체 ${st_.n}곳 · ${arr.length}곳 표시`+(ls==='near'&&!S.loc?' · 내 위치를 켜면 거리순이 됩니다':'');
+  const st_=stats();$('#lcnt').textContent=`기록 ${st_.done} / 전체 ${st_.n}곳${st_.del?' (삭제 '+st_.del+')':''} · ${arr.length}곳 표시`+(ls==='near'&&!S.loc?' · 내 위치를 켜면 거리순이 됩니다':'');
   ul.innerHTML=arr.length?arr.map(({f,d})=>{
     const ph=mediaOf(f.i,'photo').length,dr=mediaOf(f.i,'draw').length,mm=memoOf(f.i).trim()?1:0;
-    const t=[ph?'사진 '+ph:'',mm?'메모':'',dr?'그림 '+dr:''].filter(Boolean).join(' · ');
+    const t=[f.deleted?'삭제':f.added?'신규':f.moved?'위치수정':'',ph?'사진 '+ph:'',mm?'메모':'',dr?'그림 '+dr:'',hasUv(f.i)?'항목':''].filter(Boolean).join(' · ');
     return `<li><button data-act="pick" data-i="${f.i}"><span class="no">${pad(f.i+1,3)}</span><b>${esc(f.name)}</b><span class="st ${t?'on':''}">${t||'미기록'}</span><small>${esc(f.addr||'주소 없음')}</small><span class="dist">${d==null?'':fmtDist(d)}</span></button></li>`}).join('')
     :'<li class="empty">검색 결과가 없습니다.</li>'}
 function refreshAll(){renderHeader();renderList();requestDraw()}
 function setTab(t){
+  if(t!=='map'&&PL)endPlace(false);
   S.tab=t;$('#mapView').hidden=t!=='map';$('#listView').hidden=t!=='list';
   document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===t)));
   if(t==='map'){resize();if(S.sel!=null){const f=featureOf(S.sel);if(f)centerOn(f)}}
@@ -693,7 +725,8 @@ function navLinks(f){
 const ICON_PLUS='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
 function attrKeys(f){
   const L=S.layer,ks=(L&&L.fields&&L.fields.length)?[...L.fields]:[];
-  Object.keys(f.attrs||{}).forEach(k=>{if(!ks.includes(k))ks.push(k)});return ks}
+  Object.keys(f.attrs||{}).forEach(k=>{if(!ks.includes(k))ks.push(k)});
+  return f.added&&L?ks.filter(k=>k!==L.nameField&&k!==L.addrField):ks}
 function attrBox(f){
   const keys=attrKeys(f);if(!keys.length)return '';
   let open=true;try{open=localStorage.getItem('fn_ao')!=='0'}catch(e){}
@@ -712,7 +745,7 @@ function attrBox(f){
       return `<tr class="${ch?'chg':''}"><td>${esc(k)}</td><td>${v===''?'<span class="was" style="text-decoration:none">(비어 있음)</span>':esc(v)}${ch?`<span class="was">원래: ${origOf(f,k)===''?'(비어 있음)':esc(origOf(f,k))}</span>`:''}</td></tr>`}).join('')}</table>`;
     acts=`<div class="attr-act"><button class="btn sm" data-act="attrEdit">속성 편집</button></div>`}
   const cnt=ed?keys.length:keys.filter(k=>valOf(f,k)!==''||hasOwn(e,k)).length;
-  return `<details class="attrs" id="attrBox" ${open?'open':''}><summary>원본 속성 (${cnt})${nChg?`<span class="nb">수정 ${nChg}</span>`:''}</summary>${body}${acts}</details>`}
+  return `<details class="attrs" id="attrBox" ${open?'open':''}><summary>${f.added?'shp 필드':'원본 속성'} (${cnt})${nChg?`<span class="nb">수정 ${nChg}</span>`:''}</summary>${body}${acts}</details>`}
 function renderAttrBox(){
   const f=featureOf(S.sel),el=$('#attrBox');if(!f||!el)return;
   const t=document.createElement('div');t.innerHTML=attrBox(f);const n=t.firstElementChild;if(n)el.replaceWith(n)}
@@ -749,18 +782,21 @@ function renderSheet(){
   const nl=navLinks(f);
   sh.hidden=false;
   sh.innerHTML=`<div class="grab"><i></i><button data-act="sheetMin" id="minBtn">${sh.classList.contains('min')?'펼치기':'접기'}</button><button class="x" data-act="deselect" aria-label="닫기">닫기</button></div>
-  <div class="sh-no">No. ${pad(f.i+1,3)}</div>
+  <div class="sh-no">No. ${pad(f.i+1,3)}${f.added?' · 신규':''}${f.moved&&!f.added?' · 위치수정':''}</div>
   <h2>${esc(f.name)}</h2>
   <p class="addr"><span>${esc(f.addr||'주소 정보 없음')}</span>${f.addr?'<button class="btn sm" data-act="copyAddr">복사</button>':''}</p>
   <p class="coord mono">${f.lat.toFixed(6)}, ${f.lng.toFixed(6)}${S.layer.epsg!==4326?` · X ${f.x.toFixed(1)} Y ${f.y.toFixed(1)}`:''}</p>
   <div class="nav"><a class="btn pri" href="${nl.kakao}" target="_blank" rel="noopener">카카오맵 길찾기</a><a class="btn pri" href="${nl.naver}">네이버지도 길찾기</a></div>
   <p class="nav-h">네이버지도 앱이 열리지 않으면 <a href="${nl.naverWeb}" target="_blank" rel="noopener">웹에서 검색</a></p>
+  ${f.deleted?'<div class="delnote"><span>삭제 표시한 점입니다. 엑셀에 "삭제"로 남습니다.</span><button class="btn sm" data-act="ptRestore">삭제 취소</button></div>':''}
+  ${ufBox(f)}
   ${attrBox(f)}
   <div class="sh-body">
     <section><h3>사진 <span class="cnt" id="cPh"></span></h3><div class="thumbs" id="shPh"></div><div class="sub-act"><button class="btn sm" data-act="gallery">앨범에서 추가</button></div></section>
     <section><h3>업무 메모</h3><textarea id="memo" placeholder="이 위치에서 확인한 내용, 조치할 일 등"></textarea><div class="saved" id="memoSaved"></div></section>
     <section><h3>그림 메모 <span class="cnt" id="cDr"></span></h3><div class="thumbs" id="shDr"></div></section>
-  </div>`;
+  </div>
+  <div class="ptact"><button class="btn" data-act="moveStart">위치 이동</button>${f.moved&&!f.added?'<button class="btn" data-act="ptOrigin">원위치</button>':''}${f.deleted?'':'<button class="btn danger" data-act="ptDel">점 삭제</button>'}</div>`;
   $('#memo').value=memoOf(f.i);
   renderMedia()}
 function renderMedia(){
@@ -771,6 +807,7 @@ function renderMedia(){
   $('#shDr').innerHTML=dr.map(th).join('')+`<button class="thumb add" data-act="drawNew">${ICON_PLUS}그리기</button>`;
   $('#cPh').textContent=ph.length||'';$('#cDr').textContent=dr.length||''}
 function select(i,center){
+  if(PL)endPlace(false);
   hideInfo();
   if(S.sel!=null&&S.sel!==i)saveMemoNow();else commitAttrEdit();
   S.sel=i;renderSheet();$('#sheet').scrollTop=0;
@@ -817,7 +854,7 @@ function findMedia(id){for(const arr of S.media.values()){const m=arr.find(x=>x.
 
 /* ================= 모달 ================= */
 function openModal(html,full){const m=$('#modal');m.innerHTML=html;m.hidden=false;m.style.alignItems=full?'stretch':'';return m}
-function closeModal(){const m=$('#modal');const wasLay=!!LAY||S.lastLayerBox;m.hidden=true;m.innerHTML='';IMP=null;DR=null;VW=null;LAY=null;if(S.lastLayerBox){const b=S.lastLayerBox;S.lastLayerBox=null;zoomToBox(b)}}
+function closeModal(){const m=$('#modal');if($('#fdName')&&S.sel!=null)setTimeout(renderSheet,0);const wasLay=!!LAY||S.lastLayerBox;m.hidden=true;m.innerHTML='';IMP=null;DR=null;VW=null;LAY=null;if(S.lastLayerBox){const b=S.lastLayerBox;S.lastLayerBox=null;zoomToBox(b)}}
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#modal').hidden)closeModal()});
 
 /* 사진·그림 보기 */
@@ -952,8 +989,8 @@ function updMerge(I,feats){
   else go.textContent='전체 교체하여 불러오기'}
 async function doMerge(I,feats){
   const L=S.layer,r=splitNew(feats);if(!r.add.length){toast('추가할 새 점이 없습니다 (모두 중복)');return}
-  const base=L.features.length,ep=L.epsg||5186,ne=impEpsg(I);
-  r.add.forEach((f,k)=>{f.i=base+k;
+  const base=nextIdx(L),ep=L.epsg||5186,ne=impEpsg(I);
+  r.add.forEach((f,k)=>{f.i=base+k;L.nextI=base+k+1;
     if(ne!==ep){try{const q=ep===4326?[f.lng,f.lat]:tmForward(f.lng,f.lat,CRS[ep]);f.x=q[0];f.y=q[1]}catch(e){}}});
   L.features=L.features.concat(prep({features:r.add}).features);
   L.fields=[...new Set([...(L.fields||[]),...((I.dbf&&I.dbf.fields)||[])])];L.loadedAt=Date.now();
@@ -968,10 +1005,11 @@ async function wipeAll(){
 async function impGo(btn){
   const I=IMP;if(!I)return;const feats=buildFeatures(I);if(!feats.length){toast('불러올 점이 없습니다');return}
   if(hasExisting()&&I.merge!==false){await doMerge(I,feats);return}
-  const anyData=S.recs.size>0||S.media.size>0;
-  if(anyData&&!(S.layer&&S.layer.sample)&&!I.confirmWipe){I.confirmWipe=true;btn.textContent='기존 기록을 지우고 불러오기 (한 번 더)';return}
+  const anyData=S.recs.size>0||S.media.size>0,mine=!!(S.layer&&S.layer.features.some(isChanged));
+  if((mine||(anyData&&!(S.layer&&S.layer.sample)))&&!I.confirmWipe){I.confirmWipe=true;btn.textContent='기존 기록을 지우고 불러오기 (한 번 더)';return}
   await wipeAll();
-  S.layer=prep({name:I.g.name,sample:false,epsg:impEpsg(I),nameField:I.nameF,addrField:I.addrF,fields:I.dbf.fields,loadedAt:Date.now(),features:feats});
+  const keepUF=(S.layer&&S.layer.userFields)||[];
+  S.layer=prep({name:I.g.name,sample:false,epsg:impEpsg(I),nameField:I.nameF,addrField:I.addrF,fields:I.dbf.fields,userFields:keepUF,loadedAt:Date.now(),features:feats});
   const pm=curMeta();pm.hasLayer=true;pm.count=feats.length;pm.epsg=impEpsg(I);pm.sample=false;pm.updated=Date.now();
   if(/^(예시 업무|새 업무|업무 \d+)$/.test(pm.name))pm.name=I.g.name;
   await persist(async()=>{await idb.put('kv',S.layer,'layer:'+S.cur);await idb.put('proj',pm)});
@@ -1271,14 +1309,18 @@ function openExport(){
   const L=S.layer;if(!L){toast('먼저 shp를 불러오세요');return}
   saveMemoNow();
   let ph=0,dr=0,mm=0,pl=0,ea=0;
-  L.features.forEach(f=>{const p=mediaOf(f.i,'photo').length,d=mediaOf(f.i,'draw').length,m=memoOf(f.i).trim()?1:0,a=Object.keys(editsOf(f.i)).length?1:0;ph+=p;dr+=d;mm+=m;ea+=a;if(p||d||m||a)pl++});
-  openModal(`<div class="dlg"><h2>ZIP으로 내보내기</h2>
+  L.features.forEach(f=>{const p=mediaOf(f.i,'photo').length,d=mediaOf(f.i,'draw').length,m=memoOf(f.i).trim()?1:0,a=Object.keys(editsOf(f.i)).length?1:0;ph+=p;dr+=d;mm+=m;ea+=a;if(hasAny(f))pl++});
+  openModal(`<div class="dlg"><h2>내보내기</h2>
+  <div class="xl-box"><b>조사 결과 엑셀</b><p class="muted">작업구분(신규·수정·삭제), 위도·경도, X·Y, 속성, 내가 만든 조사 항목, 메모, 사진 파일명이 한 시트에 들어갑니다.</p>
+  <label class="chk"><input type="checkbox" id="resOnly" checked> 신규·수정·삭제·기록이 있는 점만</label>
+  <p class="muted" id="resMsg" style="min-height:20px"></p>
+  <button class="btn pri" style="width:100%" id="resGo" data-act="resGo">조사 결과 엑셀 만들기</button></div>
   <div class="stats"><div><b>${pl}</b>기록한 곳</div><div><b>${ph}</b>사진</div><div><b>${mm}</b>메모</div><div><b>${dr}</b>그림</div><div><b>${ea}</b>속성 수정</div></div>
-  <p class="muted">ZIP 안에는 기록목록.csv(좌표·주소·메모)와 장소별 폴더(사진, 그림, 메모.txt)가 들어갑니다. CSV의 X, Y는 원본 좌표라 QGIS에서 구분자 텍스트 레이어로 바로 올릴 수 있습니다. 속성을 고친 곳은 '원본_' 열은 그대로 두고 '수정항목'과 '수정_필드명' 열에 바뀐 값이 들어갑니다.</p>
+  <p class="muted"><b>사진까지 함께(ZIP)</b><br>ZIP 안에는 조사결과.xlsx, 기록목록.csv(좌표·주소·메모)와 장소별 폴더(사진, 그림, 메모.txt)가 들어갑니다. CSV의 X, Y는 원본 좌표라 QGIS에서 구분자 텍스트 레이어로 바로 올릴 수 있습니다. 속성을 고친 곳은 '원본_' 열은 그대로 두고 '수정항목'과 '수정_필드명' 열에 바뀐 값이 들어갑니다.</p>
   <label class="chk"><input type="checkbox" id="expOnly" checked> 기록이 있는 위치만 포함</label>
   <p class="muted" id="expMsg" style="min-height:20px"></p>
   <div class="row"><button class="btn" data-act="close">닫기</button><button class="btn pri" id="expGo" data-act="expGo">ZIP 만들기</button></div>
-  <div class="xl-box"><b>수정한 속성을 엑셀로</b><p class="muted">불러온 파일과 같은 열 이름·열 순서로, 현장에서 고친 값을 반영한 엑셀(.xlsx)을 만듭니다.</p>
+  <div class="xl-box"><b>수정한 속성을 엑셀로</b><p class="muted">불러온 파일과 같은 열 이름·열 순서로, 현장에서 고친 값을 반영한 엑셀(.xlsx)을 만듭니다. 신규·삭제 점은 빠지며, 위 '조사 결과 엑셀'에서 확인합니다.</p>
   <label class="chk"><input type="checkbox" id="xlOnly"> 수정한 점만 포함</label>
   <label class="chk"><input type="checkbox" id="xlMark"> 수정한 칸을 노란색으로 표시</label>
   <p class="muted" id="xlMsg" style="min-height:20px"></p>
@@ -1290,11 +1332,11 @@ async function expGo(){
   saveMemoNow();
   const only=$('#expOnly').checked,btn=$('#expGo'),msg=$('#expMsg');btn.disabled=true;
   try{
-    const zip=new JSZip(),list=L.features.filter(f=>!only||hasData(f.i));
+    const zip=new JSZip(),list=L.features.filter(f=>!only||hasAny(f));
     if(!list.length){msg.textContent='내보낼 기록이 없습니다.';btn.disabled=false;return}
     const attrCols=L.fields.map(n=>'원본_'+n);
     const chgFields=L.fields.filter(n=>list.some(f=>hasOwn(editsOf(f.i),n)));   // 한 번이라도 수정된 필드만 '수정_' 열로 추가
-    const head=['번호','장소명','주소','경도','위도','X','Y','좌표계','메모','사진수','그림수','폴더','메모수정시각',...attrCols,'속성수정시각','수정항목',...chgFields.map(n=>'수정_'+n)];
+    const head=['번호','장소명','주소','경도','위도','X','Y','좌표계','메모','사진수','그림수','폴더','메모수정시각',...attrCols,'속성수정시각','수정항목',...chgFields.map(n=>'수정_'+n),'작업구분',...userFields(L).map(u=>u.name)];
     const rows=[head.map(csvCell).join(',')];
     for(const f of list){
       const folder=pad(f.i+1,3)+'_'+safeName(f.name),ph=mediaOf(f.i,'photo'),dr=mediaOf(f.i,'draw'),memo=memoOf(f.i),r=S.recs.get(f.i);
@@ -1306,8 +1348,9 @@ async function expGo(){
       const upd=r&&r.updated?new Date(r.updated).toLocaleString('sv-SE'):'';
       const ed=editsOf(f.i),edAt=r&&r.editedAt?new Date(r.editedAt).toLocaleString('sv-SE'):'',
         edTxt=Object.keys(ed).map(k=>`${k}: ${origOf(f,k)||'(빈값)'} → ${ed[k]||'(빈값)'}`).join(' | ');
-      rows.push([f.i+1,f.name,f.addr,f.lng.toFixed(7),f.lat.toFixed(7),f.x.toFixed(3),f.y.toFixed(3),'EPSG:'+L.epsg,memo,ph.length,dr.length,folder,upd,...L.fields.map(n=>f.attrs[n]),edAt,edTxt,...chgFields.map(n=>hasOwn(ed,n)?ed[n]:'')].map(csvCell).join(','))}
+      rows.push([f.i+1,f.name,f.addr,f.lng.toFixed(7),f.lat.toFixed(7),f.x.toFixed(3),f.y.toFixed(3),'EPSG:'+L.epsg,memo,ph.length,dr.length,folder,upd,...L.fields.map(n=>f.attrs[n]),edAt,edTxt,...chgFields.map(n=>hasOwn(ed,n)?ed[n]:''),kindOf(f),...userFields(L).map(u=>uvOf(f.i)[u.id]||'')].map(csvCell).join(','))}
     zip.file('기록목록.csv','\uFEFF'+rows.join('\r\n'));
+    zip.file('조사결과.xlsx',await(await resultXlsx(L,list)).arrayBuffer());
     const blob=await zip.generateAsync({type:'blob',compression:'STORE'},m=>{msg.textContent='압축하는 중… '+Math.round(m.percent)+'%'});
     const d=new Date(),stamp=`${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}`;
     msg.textContent='저장 대화상자를 확인하세요.';
@@ -1319,25 +1362,16 @@ async function expGo(){
 const xlCol=n=>{let s='';n++;while(n>0){const m=(n-1)%26;s=String.fromCharCode(65+m)+s;n=Math.floor((n-1)/26)}return s};
 const xlEsc=v=>String(v==null?'':v).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const xlIsNum=v=>/^-?(0|[1-9]\d*)(\.\d+)?$/.test(v)&&v.replace(/^-/,'').split('.')[0].length<=15&&v.replace(/[-.]/g,'').length<=17;   // 0으로 시작하는 코드·긴 번호는 문자로 둔다
-async function xlGo(){
-  const L=S.layer,msg=$('#xlMsg'),btn=$('#xlGo');if(!L)return;
-  if(typeof JSZip==='undefined'){msg.textContent='ZIP 도구를 불러오지 못했습니다. 인터넷 연결을 확인하세요';return}
-  saveMemoNow();
-  const only=$('#xlOnly').checked,mark=$('#xlMark').checked,keys=[...(L.fields||[])];
-  L.features.forEach(f=>Object.keys(f.attrs||{}).forEach(k=>{if(!keys.includes(k))keys.push(k)}));
-  const list=L.features.filter(f=>!only||Object.keys(editsOf(f.i)).length);
-  if(!keys.length||!list.length){msg.textContent=only?'수정한 점이 없습니다.':'내보낼 점이 없습니다.';return}
-  btn.disabled=true;msg.textContent='엑셀을 만드는 중…';
-  try{
+async function makeXlsx(title,keys,data,marked){
     const wid=keys.map(k=>Math.min(40,Math.max(8,k.length*2+2)));
     const cell=(r,c,v,st)=>{const ref=xlCol(c)+r,sa=st?` s="${st}"`:'';
       if(v==='')return st?`<c r="${ref}"${sa}/>`:'';
       return xlIsNum(v)?`<c r="${ref}"${sa}><v>${v}</v></c>`:`<c r="${ref}"${sa} t="inlineStr"><is><t xml:space="preserve">${xlEsc(v)}</t></is></c>`};
     let rows=`<row r="1">${keys.map((k,c)=>`<c r="${xlCol(c)}1" s="1" t="inlineStr"><is><t xml:space="preserve">${xlEsc(k)}</t></is></c>`).join('')}</row>`;
-    list.forEach((f,ri)=>{const e=editsOf(f.i),r=ri+2;
-      rows+=`<row r="${r}">${keys.map((k,c)=>cell(r,c,valOf(f,k),mark&&hasOwn(e,k)?2:0)).join('')}</row>`});
+    data.forEach((row,ri)=>{const r=ri+2;
+      rows+=`<row r="${r}">${keys.map((k,c)=>cell(r,c,String(row[c]==null?'':row[c]),marked&&marked(ri,c)?2:0)).join('')}</row>`});
     const sheet=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${wid.map((w,c)=>`<col min="${c+1}" max="${c+1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${rows}</sheetData></worksheet>`;
-    const sn=(String(L.name||'').replace(/[\[\]:*?\/\\]/g,'_').trim().slice(0,31))||'Sheet1';
+    const sn=(String(title||'').replace(/[\[\]:*?\/\\]/g,'_').trim().slice(0,31))||'Sheet1';
     const z=new JSZip();
     z.file('[Content_Types].xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>');
     z.file('_rels/.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
@@ -1345,7 +1379,18 @@ async function xlGo(){
     z.file('xl/_rels/workbook.xml.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>');
     z.file('xl/styles.xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="맑은 고딕"/></font><font><b/><sz val="11"/><name val="맑은 고딕"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFF2A8"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="0" fillId="2" borderId="0" xfId="0" applyFill="1"/></cellXfs></styleSheet>');
     z.file('xl/worksheets/sheet1.xml',sheet);
-    const blob=await z.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',compression:'DEFLATE'});
+    return z.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',compression:'DEFLATE'});}
+async function xlGo(){
+  const L=S.layer,msg=$('#xlMsg'),btn=$('#xlGo');if(!L)return;
+  if(typeof JSZip==='undefined'){msg.textContent='ZIP 도구를 불러오지 못했습니다. 인터넷 연결을 확인하세요';return}
+  saveMemoNow();
+  const only=$('#xlOnly').checked,mark=$('#xlMark').checked,keys=[...(L.fields||[])];
+  L.features.forEach(f=>Object.keys(f.attrs||{}).forEach(k=>{if(!keys.includes(k))keys.push(k)}));
+  const list=L.features.filter(f=>!f.added&&!f.deleted&&(!only||Object.keys(editsOf(f.i)).length));
+  if(!keys.length||!list.length){msg.textContent=only?'수정한 점이 없습니다.':'내보낼 점이 없습니다.';return}
+  btn.disabled=true;msg.textContent='엑셀을 만드는 중…';
+  try{
+    const blob=await makeXlsx(L.name,keys,list.map(f=>keys.map(k=>valOf(f,k))),(ri,c)=>mark&&hasOwn(editsOf(list[ri].i),keys[c]));
     const d=new Date(),stamp=`${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}`;
     msg.textContent='저장 대화상자를 확인하세요.';
     await saveBlob(`${safeName(L.name)}_수정본_${stamp}.xlsx`,blob);
@@ -1355,7 +1400,7 @@ async function xlGo(){
 let wipeArmed=false;
 async function expWipe(btn){
   if(!wipeArmed){wipeArmed=true;btn.textContent='정말 지웁니다 (한 번 더 누르세요)';setTimeout(()=>{wipeArmed=false;if(btn.isConnected)btn.textContent='모든 기록 지우기'},4000);return}
-  wipeArmed=false;await wipeAll();closeModal();refreshAll();toast('기록을 모두 지웠습니다')}
+  wipeArmed=false;await wipeAll();await revertPoints();closeModal();refreshAll();toast('기록을 모두 지웠습니다')}
 
 /* ================= 참고 레이어 (선·면 shp) ================= */
 const LCOL=['#e5251b','#1d5fe0','#8a3ffc','#00897b','#f57c00','#c2185b'];
@@ -1578,7 +1623,8 @@ async function migrateLegacy(){
   for(const x of await idb.all('media')){x.proj=m.id;await idb.put('media',x)}
   await idb.put('kv',m.id,'cur');await idb.del('kv','layer');await idb.clear('rec')}
 async function loadProject(id){
-  saveMemoNow();
+  if(PL)endPlace(false);
+  saveMemoNow();await flushLayer();
   S.media.forEach(a=>a.forEach(m=>{const u=S.urls.get(m.id);if(u)URL.revokeObjectURL(u)}));
   S.urls.clear();S.media.clear();S.recs.clear();S.sel=null;$('#sheet').hidden=true;hideInfo();S.layer=null;S.cur=id;
   const meta=curMeta();
@@ -1627,11 +1673,204 @@ function locate(){
     ()=>toast('위치를 가져오지 못했습니다. 위치 권한을 허용했는지 확인하세요. 미리보기 화면에서는 막혀 있을 수 있습니다.',4200),
     {enableHighAccuracy:true,timeout:12000})}
 
+/* ================= 점 생성·이동·삭제 ================= */
+let PL=null;   // 위치 지정 중: {mode:'add'|'move', i}
+const nextIdx=L=>Math.max(L.nextI||0,L.features.reduce((m,f)=>Math.max(m,f.i+1),0));
+const userFields=L=>(L&&L.userFields)||[];
+let layerDirty=null,layerT=0;
+function flushLayer(){
+  clearTimeout(layerT);const d=layerDirty;layerDirty=null;if(!d)return Promise.resolve();
+  return persist(async()=>{await idb.put('kv',d.L,'layer:'+d.pid);if(d.meta)await idb.put('proj',d.meta)})}
+function saveLayer(later){
+  const L=S.layer,m=curMeta();if(!L||!m)return;
+  m.hasLayer=true;m.count=L.features.length;m.epsg=L.epsg;m.updated=Date.now();
+  layerDirty={L,pid:S.cur,meta:m};clearTimeout(layerT);
+  if(later)layerT=setTimeout(flushLayer,600);else return flushLayer()}
+addEventListener('pagehide',()=>{flushLayer()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)flushLayer()});
+function ensureLayer(){
+  if(S.layer)return S.layer;
+  const m=curMeta();
+  S.layer={name:(m&&m.name)||'조사점',sample:false,epsg:5186,nameField:'장소명',addrField:'주소',fields:['장소명','주소'],userFields:[],loadedAt:Date.now(),features:[]};
+  return S.layer}
+function centerLL(){return {lng:M.cx*360-180,lat:Math.atan(Math.sinh(Math.PI*(1-2*M.cy)))*180/Math.PI}}
+function setPos(f,lng,lat,epsg){
+  f.lng=lng;f.lat=lat;
+  if(epsg===4326){f.x=lng;f.y=lat}else{const q=tmForward(lng,lat,CRS[epsg]);f.x=q[0];f.y=q[1]}
+  prep({features:[f]})}
+function startPlace(mode,i){
+  saveMemoNow();hideInfo();if(S.tab!=='map')setTab('map');
+  PL={mode,i};
+  const f=mode==='move'?featureOf(i):null;
+  S.sel=null;$('#sheet').hidden=true;
+  $('#cross').removeAttribute('hidden');$('#placeBar').hidden=false;$('#addPt').hidden=true;$('#emptyMap').hidden=true;
+  $('#placeMsg').textContent=f?'지도를 움직여 새 위치를 십자선에 맞추세요':'지도를 움직여 추가할 위치를 십자선에 맞추세요';
+  $('#placeOk').textContent=f?'여기로 이동':'여기에 추가';
+  if(f){M.cx=f.wx;M.cy=f.wy;M.z=Math.max(M.z,17)}
+  requestDraw()}
+function endPlace(reopen){
+  const p=PL;if(!p)return;PL=null;
+  $('#cross').setAttribute('hidden','');$('#placeBar').hidden=true;$('#addPt').hidden=false;
+  renderHeader();requestDraw();
+  if(reopen&&p.mode==='move')select(p.i,true)}
+async function placeOk(){
+  const p=PL;if(!p)return;const {lng,lat}=centerLL();
+  if(M.z<15){toast('위치가 정확하도록 지도를 더 확대한 뒤 눌러 주세요');return}
+  let i=p.i;
+  if(p.mode==='add'){
+    const L=ensureLayer();i=nextIdx(L);L.nextI=i+1;
+    const f={i,name:'신규 '+(L.features.filter(x=>x.added).length+1),addr:'',attrs:{},added:true,createdAt:Date.now()};
+    if(L.nameField)f.attrs[L.nameField]=f.name;
+    setPos(f,lng,lat,L.epsg);L.features.push(f)}
+  else{
+    const f=featureOf(i);if(!f)return;
+    if(!f.added&&!f.orig)f.orig={lng:f.lng,lat:f.lat,x:f.x,y:f.y};
+    setPos(f,lng,lat,S.layer.epsg);if(!f.added)f.moved=Date.now()}
+  endPlace(false);await saveLayer();refreshAll();select(i,true);
+  toast(p.mode==='add'?'점을 추가했습니다. 항목을 입력하세요':'위치를 옮겼습니다')}
+function placeGps(){
+  if(!navigator.geolocation){toast('이 기기에서는 위치를 쓸 수 없습니다');return}
+  toast('현재 위치를 확인하는 중…');
+  navigator.geolocation.getCurrentPosition(p=>{
+    S.loc={lat:p.coords.latitude,lng:p.coords.longitude,acc:p.coords.accuracy||30};
+    const f={lat:S.loc.lat,lng:S.loc.lng};prep({features:[f]});M.cx=f.wx;M.cy=f.wy;M.z=Math.max(M.z,18);requestDraw();
+    toast(`GPS 오차 약 ${Math.round(S.loc.acc)}m. 지도를 보고 위치를 맞춰 주세요`,3600)},
+    ()=>toast('위치를 가져오지 못했습니다. 위치 권한을 확인하세요',3600),{enableHighAccuracy:true,timeout:12000,maximumAge:0})}
+async function dropRecords(i){
+  for(const m of [...(S.media.get(i)||[])])await deleteMedia(m.id);
+  S.recs.delete(i);const key=S.cur+':'+i;await persist(()=>idb.del('rec2',key))}
+async function ptDelete(btn){
+  const f=featureOf(S.sel);if(!f)return;
+  if(btn.dataset.armed!=='1'){btn.dataset.armed='1';btn.textContent=f.added?'사진·메모도 삭제 (한 번 더)':'삭제 확인 (한 번 더)';
+    setTimeout(()=>{if(btn.isConnected){btn.dataset.armed='';btn.textContent='점 삭제'}},3500);return}
+  saveMemoNow();
+  if(f.added){S.sel=null;$('#sheet').hidden=true;await dropRecords(f.i);S.layer.features=S.layer.features.filter(x=>x!==f);await saveLayer();refreshAll();toast('추가했던 점을 삭제했습니다')}
+  else{f.deleted=Date.now();await saveLayer();renderSheet();refreshAll();toast('삭제 표시했습니다. 원본 파일은 바뀌지 않습니다')}}
+async function ptRestore(){const f=featureOf(S.sel);if(!f)return;saveMemoNow();delete f.deleted;await saveLayer();renderSheet();refreshAll()}
+async function ptOrigin(){const f=featureOf(S.sel);if(!f||!f.orig)return;saveMemoNow();Object.assign(f,f.orig);prep({features:[f]});delete f.orig;delete f.moved;await saveLayer();renderSheet();refreshAll();centerOn(f);toast('원래 위치로 되돌렸습니다')}
+async function revertPoints(){
+  const L=S.layer;if(!L)return;
+  L.features=L.features.filter(f=>!f.added);
+  L.features.forEach(f=>{if(f.orig){Object.assign(f,f.orig);delete f.orig}delete f.moved;delete f.deleted;syncNameAddr(f)});
+  prep(L);await saveLayer()}
+
+/* ================= 조사 항목 (내가 만드는 속성 필드) ================= */
+const FTYPE={text:'글자',number:'숫자',date:'날짜',select:'선택목록'};
+function ufInput(u,v,pid){
+  const d=`data-uf="${u.id}" data-pid="${pid}"`;
+  if(u.type==='select'){const o=[...(u.options||[])];if(v&&!o.includes(v))o.push(v);
+    return `<select ${d}><option value="">(선택)</option>${o.map(x=>`<option value="${esc(x)}" ${x===v?'selected':''}>${esc(x)}</option>`).join('')}</select>`}
+  if(u.type==='date')return `<input type="date" ${d} value="${esc(v)}">`;
+  return `<input type="text" ${d} value="${esc(v)}" ${u.type==='number'?'inputmode="decimal"':''} autocomplete="off">`}
+function ufBox(f){
+  const L=S.layer,us=userFields(L),v=uvOf(f.i);
+  const basic=f.added?`<label>장소명<input type="text" data-pt="name" data-pid="${f.i}" value="${esc(f.name)}" autocomplete="off"></label><label>주소<input type="text" data-pt="addr" data-pid="${f.i}" value="${esc(f.addr)}" autocomplete="off" placeholder="선택 입력"></label>`:'';
+  return `<div class="uf"><h3>조사 항목<button class="btn sm" data-act="fdOpen">항목 만들기·관리</button></h3>${basic}
+  ${us.map(u=>`<label>${esc(u.name)}${ufInput(u,v[u.id]||'',f.i)}</label>`).join('')}
+  <p class="muted">${us.length?'입력하면 바로 저장됩니다. 위도·경도는 자동으로 기록됩니다.':'원하는 항목(예: 상태, 막힘정도)을 만들어 입력하세요. 위도·경도는 자동으로 기록됩니다.'}</p></div>`}
+function onUfInput(t){
+  const pid=+t.dataset.pid,f=featureOf(pid);if(!f)return;
+  if(t.dataset.uf){
+    const old=S.recs.get(pid)||{},uv=Object.assign({},old.uv||{});
+    if(t.value==='')delete uv[t.dataset.uf];else uv[t.dataset.uf]=t.value;
+    const r=Object.assign({},old,{key:S.cur+':'+pid,proj:S.cur,pid,memo:old.memo||'',uv,updated:Date.now()});
+    S.recs.set(pid,r);persist(()=>idb.put('rec2',r));touchProj()}
+  else{
+    const L=S.layer,k=t.dataset.pt==='name'?L.nameField:L.addrField,v=t.value.trim();
+    if(k){f.attrs[k]=v;const r=S.recs.get(pid);if(r&&r.edits&&hasOwn(r.edits,k)){delete r.edits[k];persist(()=>idb.put('rec2',r))}}
+    if(t.dataset.pt==='name'){f.name=v||'지점 '+(pid+1);const h2=$('#sheet h2');if(h2)h2.textContent=f.name}
+    else{f.addr=v;const a=$('#sheet .addr span');if(a)a.textContent=v||'주소 정보 없음'}
+    saveLayer(true)}
+  renderHeader();requestDraw()}
+document.addEventListener('input',e=>{const t=e.target;if(t.dataset&&(t.dataset.uf||t.dataset.pt))onUfInput(t)});
+document.addEventListener('change',e=>{const t=e.target;if(t.dataset&&t.dataset.uf)onUfInput(t);
+  if(t.id==='fdType')$('#fdOptBox').hidden=t.value!=='select'});
+let FD=null;
+function openFields(editId){
+  saveMemoNow();
+  const us=userFields(S.layer),u=us.find(x=>x.id===editId);FD={id:u?u.id:null};
+  openModal(`<div class="dlg"><h2>조사 항목 관리</h2>
+  <p class="muted">여기서 만든 항목은 이 업무의 모든 점에서 입력할 수 있고, 엑셀의 열이 됩니다. 위도·경도는 따로 만들지 않아도 자동으로 들어갑니다.</p>
+  <ul class="fdlist">${us.length?us.map((x,n)=>`<li><span><b>${esc(x.name)}</b><small>${FTYPE[x.type]}${x.type==='select'?': '+esc((x.options||[]).join(', ')):''}</small></span>
+    <button class="btn sm" data-act="fdUp" data-id="${x.id}" ${n?'':'disabled'} aria-label="위로">▲</button><button class="btn sm" data-act="fdEdit" data-id="${x.id}">수정</button><button class="btn sm danger" data-act="fdDel" data-id="${x.id}">삭제</button></li>`).join(''):'<li class="muted">만든 항목이 없습니다.</li>'}</ul>
+  <div class="field"><label for="fdName">${u?'항목 수정':'새 항목 이름'}</label><input id="fdName" type="text" maxlength="30" autocomplete="off" value="${u?esc(u.name):''}" placeholder="예: 막힘정도"></div>
+  <div class="field"><label for="fdType">입력 방식</label><select id="fdType">${Object.entries(FTYPE).map(([k,l])=>`<option value="${k}" ${u&&u.type===k?'selected':''}>${l}</option>`).join('')}</select></div>
+  <div class="field" id="fdOptBox" ${u&&u.type==='select'?'':'hidden'}><label for="fdOpts">선택할 값 (쉼표로 구분)</label><input id="fdOpts" type="text" autocomplete="off" value="${u?esc((u.options||[]).join(', ')):''}" placeholder="예: 상, 중, 하"></div>
+  <button class="btn pri" style="width:100%" data-act="fdSave">${u?'수정 저장':'항목 추가'}</button>
+  <div class="row"><button class="btn" data-act="fdDone">닫기</button></div></div>`)}
+const RESERVED=['번호','작업구분','장소명','주소','위도','경도','X','Y','좌표계','메모','사진수','그림수','사진파일','최종수정'];
+async function fdSave(){
+  const name=($('#fdName').value||'').trim(),type=$('#fdType').value;
+  const options=[...new Set(($('#fdOpts').value||'').split(/[,，]/).map(s=>s.trim()).filter(Boolean))];
+  if(!name){toast('항목 이름을 입력하세요');return}
+  if(type==='select'&&!options.length){toast('선택할 값을 입력하세요');return}
+  const L=S.layer,id=FD&&FD.id;
+  if(RESERVED.includes(name)){toast(`'${name}'은(는) 자동으로 들어가는 열 이름입니다. 다른 이름을 쓰세요`,3600);return}
+  if(L&&((L.fields||[]).includes(name)||userFields(L).some(u=>u.name===name&&u.id!==id))){toast('같은 이름의 항목이 이미 있습니다');return}
+  const LL=ensureLayer();LL.userFields=userFields(LL);
+  const u=LL.userFields.find(x=>x.id===id);
+  if(u)Object.assign(u,{name,type,options});else LL.userFields.push({id:uid(),name,type,options});
+  await saveLayer();openFields();renderHeader();toast(u?'항목을 수정했습니다':'항목을 추가했습니다')}
+async function fdUp(id){const a=userFields(S.layer),n=a.findIndex(x=>x.id===id);if(n>0){[a[n-1],a[n]]=[a[n],a[n-1]];await saveLayer();openFields()}}
+async function fdDel(btn){
+  if(btn.dataset.armed!=='1'){btn.dataset.armed='1';btn.textContent='값도 삭제';setTimeout(()=>{if(btn.isConnected){btn.dataset.armed='';btn.textContent='삭제'}},3500);return}
+  const id=btn.dataset.id;S.layer.userFields=userFields(S.layer).filter(x=>x.id!==id);
+  for(const r of S.recs.values())if(r.uv&&hasOwn(r.uv,id)){delete r.uv[id];await persist(()=>idb.put('rec2',r))}
+  await saveLayer();openFields()}
+function fdDone(){closeModal();if(S.sel!=null)renderSheet();refreshAll()}
+
+/* ================= 조사 결과 엑셀 ================= */
+function kindOf(f){
+  if(f.deleted)return '삭제';if(f.added)return '신규';
+  const a=[];if(f.moved)a.push('위치수정');if(Object.keys(editsOf(f.i)).length)a.push('속성수정');
+  return a.length?a.join('+'):hasData(f.i)?'조사':'변동없음'}
+function resultXlsx(L,list){
+  const us=userFields(L),ep=L.epsg===4326?5186:L.epsg;
+  const orig=[...(L.fields||[])];L.features.forEach(f=>Object.keys(f.attrs||{}).forEach(k=>{if(!orig.includes(k))orig.push(k)}));
+  const extra=orig.filter(k=>k!==L.nameField&&k!==L.addrField);
+  const head=['번호','작업구분','장소명','주소','위도','경도','X','Y','좌표계',...us.map(u=>u.name),'메모','사진수','그림수','사진파일','최종수정'];
+  const used=new Set(head);
+  extra.forEach(k=>{let n=used.has(k)?'원본_'+k:k;while(used.has(n))n+='_';used.add(n);head.push(n)});
+  const data=list.map(f=>{
+    const ph=mediaOf(f.i,'photo'),dr=mediaOf(f.i,'draw'),r=S.recs.get(f.i)||{},folder=pad(f.i+1,3)+'_'+safeName(f.name);
+    const q=L.epsg===4326?tmForward(f.lng,f.lat,CRS[ep]):[f.x,f.y];
+    const files=ph.map((m,k)=>`${folder}/사진_${pad(k+1)}.${m.blob.type==='image/png'?'png':'jpg'}`).join(', ');
+    const last=Math.max(0,f.createdAt||0,f.moved||0,f.deleted||0,r.updated||0,r.editedAt||0,...ph.map(m=>m.ts),...dr.map(m=>m.ts));
+    return [f.i+1,kindOf(f),f.name,f.addr,f.lat.toFixed(7),f.lng.toFixed(7),q[0].toFixed(3),q[1].toFixed(3),'EPSG:'+ep,...us.map(u=>uvOf(f.i)[u.id]||''),memoOf(f.i),ph.length,dr.length,files,last?new Date(last).toLocaleString('sv-SE'):'',...extra.map(k=>valOf(f,k))]});
+  return makeXlsx('조사결과',head,data)}
+async function resGo(){
+  const L=S.layer,msg=$('#resMsg'),btn=$('#resGo');if(!L)return;
+  saveMemoNow();
+  const only=$('#resOnly').checked,list=L.features.filter(f=>!only||hasAny(f));
+  if(!list.length){msg.textContent='내보낼 점이 없습니다.';return}
+  btn.disabled=true;msg.textContent='엑셀을 만드는 중…';
+  try{
+    const blob=await resultXlsx(L,list),d=new Date(),stamp=`${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}`;
+    await saveBlob(`조사결과_${safeName((curMeta()||L).name)}_${stamp}.xlsx`,blob);
+    msg.textContent=`${list.length.toLocaleString()}행을 엑셀로 만들었습니다.`}
+  catch(e){msg.textContent=(e&&e.code==='declined')?'저장을 취소했습니다.':'저장하지 못했습니다: '+((e&&e.message)||e)}
+  btn.disabled=false}
+
 /* ================= 클릭 처리 ================= */
 document.addEventListener('click',async e=>{
   const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act;
   switch(a){
     case 'tab':setTab(b.dataset.tab);break;
+    case 'addStart':startPlace('add');break;
+    case 'moveStart':if(S.sel!=null)startPlace('move',S.sel);break;
+    case 'placeOk':placeOk();break;
+    case 'placeCancel':endPlace(true);break;
+    case 'placeGps':placeGps();break;
+    case 'ptDel':ptDelete(b);break;
+    case 'ptRestore':ptRestore();break;
+    case 'ptOrigin':ptOrigin();break;
+    case 'fdOpen':openFields();break;
+    case 'fdSave':fdSave();break;
+    case 'fdEdit':openFields(b.dataset.id);break;
+    case 'fdUp':fdUp(b.dataset.id);break;
+    case 'fdDel':fdDel(b);break;
+    case 'fdDone':fdDone();break;
+    case 'resGo':resGo();break;
     case 'zin':zoomAt(M.w/2,M.h/2,M.z+1);break;
     case 'zout':zoomAt(M.w/2,M.h/2,M.z-1);break;
     case 'fit':fit();break;
@@ -1752,6 +1991,7 @@ boot();
   function showDlg(){dlg.hidden=false;try{yes.focus()}catch(e){}}
   function closeTopLayer(){
     if(!$('#modal').hidden){closeModal();return true}
+    if(PL){endPlace(true);return true}
     if(S.sel!=null){deselect();return true}
     if(S.pick){hideInfo();requestDraw();return true}
     if(S.tab==='list'){setTab('map');return true}
