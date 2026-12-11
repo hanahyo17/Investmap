@@ -217,6 +217,7 @@ textarea#memo{width:100%;min-height:96px;resize:vertical;border:1px solid var(--
 .ptact .btn{flex:1}
 .delnote{margin:10px 0 0;padding:10px 12px;border:1px solid var(--danger);border-radius:10px;color:var(--danger);font-size:13.5px;display:flex;gap:8px;align-items:center;justify-content:space-between}
 #sheet.min .uf,#sheet.min .ptact{display:none}
+.uf label{overflow-wrap:anywhere}
 .fdlist{list-style:none;margin:10px 0;padding:0}
 .fdlist li{display:flex;gap:6px;align-items:center;border-bottom:1px solid var(--line);padding:6px 0}
 .fdlist li>span{flex:1;min-width:0;overflow-wrap:anywhere}
@@ -728,7 +729,7 @@ function attrKeys(f){
   Object.keys(f.attrs||{}).forEach(k=>{if(!ks.includes(k))ks.push(k)});
   return f.added&&L?ks.filter(k=>k!==L.nameField&&k!==L.addrField):ks}
 function attrBox(f){
-  const keys=attrKeys(f);if(!keys.length)return '';
+  const keys=attrKeys(f);if(f.added||!keys.length)return '';
   let open=true;try{open=localStorage.getItem('fn_ao')!=='0'}catch(e){}
   const ed=S.ae&&S.ae.i===f.i,e=editsOf(f.i),nChg=Object.keys(e).length;
   let body,acts;
@@ -1313,18 +1314,15 @@ function openExport(){
   let ph=0,dr=0,mm=0,pl=0,ea=0;
   L.features.forEach(f=>{const p=mediaOf(f.i,'photo').length,d=mediaOf(f.i,'draw').length,m=memoOf(f.i).trim()?1:0,a=Object.keys(editsOf(f.i)).length?1:0;ph+=p;dr+=d;mm+=m;ea+=a;if(hasAny(f))pl++});
   openModal(`<div class="dlg"><h2>내보내기</h2>
-  <div class="xl-box"><b>조사 결과 엑셀</b><p class="muted">작업구분(신규·수정·삭제), 위도·경도, X·Y, 속성, 내가 만든 조사 항목, 메모, 사진 파일명이 한 시트에 들어갑니다.</p>
-  <label class="chk"><input type="checkbox" id="resOnly" checked> 신규·수정·삭제·기록이 있는 점만</label>
-  <p class="muted" id="resMsg" style="min-height:20px"></p>
-  <button class="btn pri" style="width:100%" id="resGo" data-act="resGo">조사 결과 엑셀 만들기</button></div>
+
   <div class="stats"><div><b>${pl}</b>기록한 곳</div><div><b>${ph}</b>사진</div><div><b>${mm}</b>메모</div><div><b>${dr}</b>그림</div><div><b>${ea}</b>속성 수정</div></div>
-  <p class="muted"><b>사진까지 함께(ZIP)</b><br>ZIP 안에는 조사결과.xlsx, 기록목록.csv(좌표·주소·메모)와 장소별 폴더(사진, 그림, 메모.txt)가 들어갑니다. CSV의 X, Y는 원본 좌표라 QGIS에서 구분자 텍스트 레이어로 바로 올릴 수 있습니다. 속성을 고친 곳은 '원본_' 열은 그대로 두고 '수정항목'과 '수정_필드명' 열에 바뀐 값이 들어갑니다.</p>
+  <p class="muted"><b>사진까지 함께(ZIP)</b><br>ZIP 안에는 수정본.xlsx, 기록목록.csv(좌표·주소·메모)와 장소별 폴더(사진, 그림, 메모.txt)가 들어갑니다. CSV의 X, Y는 원본 좌표라 QGIS에서 구분자 텍스트 레이어로 바로 올릴 수 있습니다. 속성을 고친 곳은 '원본_' 열은 그대로 두고 '수정항목'과 '수정_필드명' 열에 바뀐 값이 들어갑니다.</p>
   <label class="chk"><input type="checkbox" id="expOnly" checked> 기록이 있는 위치만 포함</label>
   <p class="muted" id="expMsg" style="min-height:20px"></p>
   <div class="row"><button class="btn" data-act="close">닫기</button><button class="btn pri" id="expGo" data-act="expGo">ZIP 만들기</button></div>
-  <div class="xl-box"><b>수정한 속성을 엑셀로</b><p class="muted">불러온 파일과 같은 열 이름·열 순서로, 현장에서 고친 값을 반영한 엑셀(.xlsx)을 만듭니다. 신규·삭제 점은 빠지며, 위 '조사 결과 엑셀'에서 확인합니다.</p>
-  <label class="chk"><input type="checkbox" id="xlOnly"> 수정한 점만 포함</label>
-  <label class="chk"><input type="checkbox" id="xlMark"> 수정한 칸을 노란색으로 표시</label>
+  <div class="xl-box"><b>엑셀로 내보내기</b><p class="muted">불러온 파일의 열 이름·순서 그대로, 수정한 값과 새로 추가한 점이 한 시트에 들어갑니다. 뒤에는 작업구분(신규·수정·삭제), 위도·경도, 조사 항목, 메모, 사진 파일명 열이 붙습니다.</p>
+  <label class="chk"><input type="checkbox" id="xlOnly"> 신규·수정·삭제·기록이 있는 점만</label>
+  <label class="chk"><input type="checkbox" id="xlMark"> 새 점과 수정한 칸을 노란색으로 표시</label>
   <p class="muted" id="xlMsg" style="min-height:20px"></p>
   <button class="btn ok" style="width:100%" id="xlGo" data-act="xlGo">수정본 엑셀 만들기</button></div>
   <div class="row"><button class="btn danger" id="expWipe" data-act="expWipe">모든 기록 지우기</button></div></div>`)}
@@ -1352,7 +1350,7 @@ async function expGo(){
         edTxt=Object.keys(ed).map(k=>`${k}: ${origOf(f,k)||'(빈값)'} → ${ed[k]||'(빈값)'}`).join(' | ');
       rows.push([f.i+1,f.name,addrOf(f),f.lng.toFixed(7),f.lat.toFixed(7),f.x.toFixed(3),f.y.toFixed(3),'EPSG:'+L.epsg,memo,ph.length,dr.length,folder,upd,...L.fields.map(n=>f.attrs[n]),edAt,edTxt,...chgFields.map(n=>hasOwn(ed,n)?ed[n]:''),kindOf(f),...userFields(L).map(u=>uvOf(f.i)[u.id]||'')].map(csvCell).join(','))}
     zip.file('기록목록.csv','\uFEFF'+rows.join('\r\n'));
-    zip.file('조사결과.xlsx',await(await resultXlsx(L,list)).arrayBuffer());
+    zip.file('수정본.xlsx',await(await resultXlsx(L,list)).arrayBuffer());
     const blob=await zip.generateAsync({type:'blob',compression:'STORE'},m=>{msg.textContent='압축하는 중… '+Math.round(m.percent)+'%'});
     const d=new Date(),stamp=`${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}`;
     msg.textContent='저장 대화상자를 확인하세요.';
@@ -1386,17 +1384,16 @@ async function xlGo(){
   const L=S.layer,msg=$('#xlMsg'),btn=$('#xlGo');if(!L)return;
   if(typeof JSZip==='undefined'){msg.textContent='ZIP 도구를 불러오지 못했습니다. 인터넷 연결을 확인하세요';return}
   saveMemoNow();
-  const only=$('#xlOnly').checked,mark=$('#xlMark').checked,keys=[...(L.fields||[])];
-  L.features.forEach(f=>Object.keys(f.attrs||{}).forEach(k=>{if(!keys.includes(k))keys.push(k)}));
-  const list=L.features.filter(f=>!f.added&&!f.deleted&&(!only||Object.keys(editsOf(f.i)).length));
-  if(!keys.length||!list.length){msg.textContent=only?'수정한 점이 없습니다.':'내보낼 점이 없습니다.';return}
+  const only=$('#xlOnly').checked,mark=$('#xlMark').checked,list=L.features.filter(f=>!only||hasAny(f));
+  if(!list.length){msg.textContent='내보낼 점이 없습니다.';return}
   btn.disabled=true;msg.textContent='엑셀을 만드는 중…';
   try{
-    const blob=await makeXlsx(L.name,keys,list.map(f=>keys.map(k=>valOf(f,k))),(ri,c)=>mark&&hasOwn(editsOf(list[ri].i),keys[c]));
+    const blob=await resultXlsx(L,list,mark);
     const d=new Date(),stamp=`${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}`;
     msg.textContent='저장 대화상자를 확인하세요.';
     await saveBlob(`${safeName(L.name)}_수정본_${stamp}.xlsx`,blob);
-    msg.textContent=`${list.length.toLocaleString()}행을 엑셀로 만들었습니다.`;
+    const n=list.filter(f=>f.added).length;
+    msg.textContent=`${list.length.toLocaleString()}행을 엑셀로 만들었습니다${n?` (신규 ${n.toLocaleString()}곳 포함)`:''}.`;
   }catch(e){msg.textContent=(e&&e.code==='declined')?'저장을 취소했습니다.':'저장하지 못했습니다: '+((e&&e.message)||e)}
   btn.disabled=false}
 let wipeArmed=false;
@@ -1800,12 +1797,27 @@ function ufInput(u,v,pid){
     return `<select ${d}><option value="">(선택)</option>${o.map(x=>`<option value="${esc(x)}" ${x===v?'selected':''}>${esc(x)}</option>`).join('')}</select>`}
   if(u.type==='date')return `<input type="date" ${d} value="${esc(v)}">`;
   return `<input type="text" ${d} value="${esc(v)}" ${u.type==='number'?'inputmode="decimal"':''} autocomplete="off">`}
+/* 기존 점들에 반복해서 쓰인 값은 새 점 입력칸의 추천 목록으로 보여준다 */
+function suggest(k){
+  const seen=new Set();let n=0;
+  for(const f of S.layer.features){if(f.added)continue;const v=valOf(f,k);if(!v)continue;n++;seen.add(v);if(seen.size>30)return []}
+  return n>seen.size?[...seen]:[]}
 function ufBox(f){
   const L=S.layer,us=userFields(L),v=uvOf(f.i);
-  const basic=f.added?`<label>장소명<input type="text" data-pt="name" data-pid="${f.i}" value="${esc(f.name)}" autocomplete="off"></label><label>주소<input type="text" data-pt="addr" data-pid="${f.i}" value="${esc(f.addr)}" autocomplete="off" placeholder="선택 입력"></label>`:'';
-  return `<div class="uf"><h3>조사 항목<button class="btn sm" data-act="fdOpen">항목 만들기·관리</button></h3>${basic}
+  let basic='';
+  if(f.added){
+    const one=k=>{
+      if(k===L.nameField)return `<label>${esc(k)} (지도에 표시)<input type="text" data-pt="name" data-pid="${f.i}" value="${esc(f.name)}" autocomplete="off"></label>`;
+      if(k===L.addrField)return `<label>${esc(k)}<input type="text" data-pt="addr" data-pid="${f.i}" value="${esc(f.addr)}" autocomplete="off" placeholder="비워 두면 자동 입력"></label>`;
+      const n=attrKeys(f).indexOf(k),s=suggest(k);
+      return `<label>${esc(k)}<input type="text" data-ak="${n}" data-pid="${f.i}" value="${esc(valOf(f,k))}" autocomplete="off" ${s.length?`list="dl${n}"`:''}></label>${s.length?`<datalist id="dl${n}">${s.map(x=>`<option value="${esc(x)}"></option>`).join('')}</datalist>`:''}`};
+    const all=[...(L.fields||[])];Object.keys(f.attrs||{}).forEach(k=>{if(!all.includes(k))all.push(k)});
+    if(!L.nameField)basic+=`<label>장소명<input type="text" data-pt="name" data-pid="${f.i}" value="${esc(f.name)}" autocomplete="off"></label>`;
+    basic+=all.filter(k=>k===L.nameField||k===L.addrField||![LAT_RE,LNG_RE,X_RE,Y_RE].some(re=>re.test(k))).map(one).join('');   // 좌표 열은 자동 입력
+    if(!L.addrField)basic+=`<label>주소<input type="text" data-pt="addr" data-pid="${f.i}" value="${esc(f.addr)}" autocomplete="off" placeholder="비워 두면 자동 입력"></label>`}
+  return `<div class="uf"><h3>${f.added?'속성 입력':'조사 항목'}<button class="btn sm" data-act="fdOpen">항목 만들기·관리</button></h3>${basic}
   ${us.map(u=>`<label>${esc(u.name)}${ufInput(u,v[u.id]||'',f.i)}</label>`).join('')}
-  <p class="muted">${us.length?'입력하면 바로 저장됩니다. 위도·경도는 자동으로 기록됩니다.':'원하는 항목(예: 상태, 막힘정도)을 만들어 입력하세요. 위도·경도는 자동으로 기록됩니다.'}</p></div>`}
+  <p class="muted">${f.added?'기존 데이터와 같은 필드입니다. ':''}${us.length||f.added?'입력하면 바로 저장됩니다. ':'원하는 항목(예: 상태, 막힘정도)을 만들어 입력하세요. '}위도·경도는 자동으로 기록됩니다.</p></div>`}
 function onUfInput(t){
   const pid=+t.dataset.pid,f=featureOf(pid);if(!f)return;
   if(t.dataset.uf){
@@ -1813,6 +1825,11 @@ function onUfInput(t){
     if(t.value==='')delete uv[t.dataset.uf];else uv[t.dataset.uf]=t.value;
     const r=Object.assign({},old,{key:S.cur+':'+pid,proj:S.cur,pid,memo:old.memo||'',uv,updated:Date.now()});
     S.recs.set(pid,r);persist(()=>idb.put('rec2',r));touchProj()}
+  else if(t.dataset.ak!==undefined){
+    const k=attrKeys(f)[+t.dataset.ak];if(k==null)return;
+    f.attrs[k]=t.value.trim();
+    const r=S.recs.get(pid);if(r&&r.edits&&hasOwn(r.edits,k)){delete r.edits[k];persist(()=>idb.put('rec2',r))}
+    saveLayer(true)}
   else{
     const L=S.layer,k=t.dataset.pt==='name'?L.nameField:L.addrField,v=t.value.trim();
     if(k){f.attrs[k]=v;const r=S.recs.get(pid);if(r&&r.edits&&hasOwn(r.edits,k)){delete r.edits[k];persist(()=>idb.put('rec2',r))}}
@@ -1820,7 +1837,7 @@ function onUfInput(t){
     else{f.addr=v;f.addrAuto=false;const a=$('#sheet .addr span');if(a)a.textContent=v||'주소 정보 없음'}
     saveLayer(true)}
   renderHeader();requestDraw()}
-document.addEventListener('input',e=>{const t=e.target;if(t.dataset&&(t.dataset.uf||t.dataset.pt))onUfInput(t)});
+document.addEventListener('input',e=>{const t=e.target;if(t.dataset&&(t.dataset.uf||t.dataset.pt||t.dataset.ak!==undefined))onUfInput(t)});
 document.addEventListener('change',e=>{const t=e.target;if(t.dataset&&t.dataset.uf)onUfInput(t);
   if(t.id==='fdType')$('#fdOptBox').hidden=t.value!=='select'});
 let FD=null;
@@ -1862,32 +1879,35 @@ function kindOf(f){
   if(f.deleted)return '삭제';if(f.added)return '신규';
   const a=[];if(f.moved)a.push('위치수정');if(Object.keys(editsOf(f.i)).length)a.push('속성수정');
   return a.length?a.join('+'):hasData(f.i)?'조사':'변동없음'}
-function resultXlsx(L,list){
+function resultXlsx(L,list,mark){
   const us=userFields(L),ep=L.epsg===4326?5186:L.epsg;
   const orig=[...(L.fields||[])];L.features.forEach(f=>Object.keys(f.attrs||{}).forEach(k=>{if(!orig.includes(k))orig.push(k)}));
-  const extra=orig.filter(k=>k!==L.nameField&&k!==L.addrField);
-  const head=['번호','작업구분','장소명','주소','지번주소','위도','경도','X','Y','좌표계',...us.map(u=>u.name),'메모','사진수','그림수','사진파일','최종수정'];
-  const used=new Set(head);
-  extra.forEach(k=>{let n=used.has(k)?'원본_'+k:k;while(used.has(n))n+='_';used.add(n);head.push(n)});
-  const data=list.map(f=>{
-    const ph=mediaOf(f.i,'photo'),dr=mediaOf(f.i,'draw'),r=S.recs.get(f.i)||{},folder=pad(f.i+1,3)+'_'+safeName(f.name);
-    const q=L.epsg===4326?tmForward(f.lng,f.lat,CRS[ep]):[f.x,f.y];
-    const files=ph.map((m,k)=>`${folder}/사진_${pad(k+1)}.${m.blob.type==='image/png'?'png':'jpg'}`).join(', ');
-    const last=Math.max(0,f.createdAt||0,f.moved||0,f.deleted||0,r.updated||0,r.editedAt||0,...ph.map(m=>m.ts),...dr.map(m=>m.ts));
-    return [f.i+1,kindOf(f),f.name,addrOf(f),f.jibun||'',f.lat.toFixed(7),f.lng.toFixed(7),q[0].toFixed(3),q[1].toFixed(3),'EPSG:'+ep,...us.map(u=>uvOf(f.i)[u.id]||''),memoOf(f.i),ph.length,dr.length,files,last?new Date(last).toLocaleString('sv-SE'):'',...extra.map(k=>valOf(f,k))]});
-  return makeXlsx('조사결과',head,data)}
-async function resGo(){
-  const L=S.layer,msg=$('#resMsg'),btn=$('#resGo');if(!L)return;
-  saveMemoNow();
-  const only=$('#resOnly').checked,list=L.features.filter(f=>!only||hasAny(f));
-  if(!list.length){msg.textContent='내보낼 점이 없습니다.';return}
-  btn.disabled=true;msg.textContent='엑셀을 만드는 중…';
-  try{
-    const blob=await resultXlsx(L,list),d=new Date(),stamp=`${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}`;
-    await saveBlob(`조사결과_${safeName((curMeta()||L).name)}_${stamp}.xlsx`,blob);
-    msg.textContent=`${list.length.toLocaleString()}행을 엑셀로 만들었습니다.`}
-  catch(e){msg.textContent=(e&&e.code==='declined')?'저장을 취소했습니다.':'저장하지 못했습니다: '+((e&&e.message)||e)}
-  btn.disabled=false}
+  const jb=list.some(f=>f.jibun);
+  // 뒤에 붙는 열. 원본에 같은 이름의 열이 있으면 새 열을 만들지 않고 그 열의 빈칸을 채운다.
+  const auto=[['작업구분',f=>kindOf(f)]];
+  if(!L.nameField)auto.push(['장소명',f=>f.name]);
+  if(!L.addrField)auto.push(['주소',f=>addrOf(f)]);
+  if(jb)auto.push(['지번주소',f=>f.jibun||'']);
+  auto.push(['위도',f=>f.lat.toFixed(7)],['경도',f=>f.lng.toFixed(7)],
+    ['X',f=>(L.epsg===4326?tmForward(f.lng,f.lat,CRS[ep])[0]:f.x).toFixed(3)],
+    ['Y',f=>(L.epsg===4326?tmForward(f.lng,f.lat,CRS[ep])[1]:f.y).toFixed(3)],['좌표계',()=>'EPSG:'+ep],
+    ...us.map(u=>[u.name,f=>uvOf(f.i)[u.id]||'']),
+    ['메모',f=>memoOf(f.i)],['사진수',f=>mediaOf(f.i,'photo').length],['그림수',f=>mediaOf(f.i,'draw').length],
+    ['사진파일',f=>{const folder=pad(f.i+1,3)+'_'+safeName(f.name);return mediaOf(f.i,'photo').map((m,k)=>`${folder}/사진_${pad(k+1)}.${m.blob.type==='image/png'?'png':'jpg'}`).join(', ')}]);
+  const extra=auto.filter(c=>!orig.includes(c[0])),head=[...orig,...extra.map(c=>c[0])];
+  // 원본의 좌표·주소 열은 새 점·옮긴 점의 현재 값으로 채운다
+  const cell=(f,k)=>{
+    const v=valOf(f,k),here=f.added||f.moved,fresh=f.added?v==='':f.moved&&isFinite(parseNum(v));
+    if(LAT_RE.test(k))return here&&(fresh||v==='')?f.lat.toFixed(7):v;
+    if(LNG_RE.test(k))return here&&(fresh||v==='')?f.lng.toFixed(7):v;
+    if(X_RE.test(k))return here&&fresh?f.x.toFixed(3):v;
+    if(Y_RE.test(k))return here&&fresh?f.y.toFixed(3):v;
+    if(k===L.addrField&&v==='')return addrOf(f);
+    if(v===''){const c=auto.find(c=>c[0]===k);if(c)return c[1](f)}
+    return v};
+  const data=list.map(f=>[...orig.map(k=>cell(f,k)),...extra.map(c=>c[1](f))]);
+  const ki=head.indexOf('작업구분');
+  return makeXlsx(L.name,head,data,mark?(ri,c)=>{const f=list[ri];return f.added||(c<orig.length&&hasOwn(editsOf(f.i),orig[c]))||(c===ki&&isChanged(f))}:null)}
 
 /* ================= 클릭 처리 ================= */
 document.addEventListener('click',async e=>{
@@ -1908,7 +1928,6 @@ document.addEventListener('click',async e=>{
     case 'fdUp':fdUp(b.dataset.id);break;
     case 'fdDel':fdDel(b);break;
     case 'fdDone':fdDone();break;
-    case 'resGo':resGo();break;
     case 'zin':zoomAt(M.w/2,M.h/2,M.z+1);break;
     case 'zout':zoomAt(M.w/2,M.h/2,M.z-1);break;
     case 'fit':fit();break;
